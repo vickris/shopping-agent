@@ -75,7 +75,7 @@
       {@location_message}
     </p>
     <p class="mt-2 text-sm text-gray-600">
-      We select and confirm each store’s location automatically, then keep it for search and checkout.
+      We select and confirm each store’s location automatically, then keep it for product searches.
     </p>
     <div
       :if={@remote_checkout_enabled}
@@ -307,7 +307,7 @@
           <.icon name="hero-squares-2x2" class="h-10 w-10" />
         </div>
         <p class="eyebrow">FOUR STORES. ONE CLEAR VIEW.</p>
-        <h2>Compare before you checkout.</h2>
+        <h2>Compare, choose, and place your order.</h2>
         <p>
           Add the groceries you need in chat. Compare products and pack prices, select your favourites, and see your basket total at each supermarket.
         </p>
@@ -628,162 +628,17 @@
                   <p :if={total.unresolved > 0} class="mt-1 text-sm text-gray-600">
                     {total.unresolved} unselected item(s) will be skipped
                   </p>
-                  <p
-                    :if={store.id == "foodplus"}
-                    id="foodplus-checkout-notice"
-                    class="mt-2 text-xs text-amber-800"
-                  >
-                    Foodplus automated checkout is not supported yet. Compare prices here, then complete your purchase on the Foodplus website and confirm delivery to your address.
-                  </p>
-                  <p
-                    :if={store.id == "naivas"}
-                    id="naivas-address-notice"
-                    class="mt-2 text-sm text-amber-800"
-                  >
-                    Before preparing your Naivas cart, enter and save your full delivery address on Naivas, including any required contact details. Naivas needs this before items can be added to its cart. Choosing an area here or allowing location access does not complete that step.
-                  </p>
-                  <% helper_checkout = @local_helper_enabled and store.id == "carrefour" %>
-                  <% cart_job = @cart_jobs[store.id] %>
                   <button
-                    phx-click="shop-now"
+                    phx-click="review-order"
                     phx-value-store={store.id}
                     class="shop-now"
-                    disabled={
-                      (!@local_browser_enabled and !@remote_checkout_enabled and
-                         !@browser_checkout_enabled and !helper_checkout) or
-                        store.id == "foodplus" or
-                        total.unresolved == length(@shopping_list.items) or
-                        (cart_job && cart_job.status != "closed")
-                    }
+                    disabled={total.unresolved == length(@shopping_list.items)}
                   >
-                    {cond do
-                      helper_checkout -> "Prepare cart"
-                      @browser_checkout_enabled -> "Prepare cart"
-                      @remote_checkout_enabled -> "Prepare cart"
-                      @local_browser_enabled -> "Shop now"
-                      true -> "Checkout unavailable"
-                    end}
+                    Place order
                   </button>
-                  <p :if={store.id != "foodplus"} class="mt-2 text-xs text-gray-500">
-                    <%= if helper_checkout do %>
-                      We’ll add your selected items and notify you when your Carrefour cart is ready.
-                    <% else %>
-                      <%= if @browser_checkout_enabled do %>
-                        Prepares a fresh supermarket cart in the background, replacing its existing contents. Stay here—we’ll notify you when it’s ready. Sign-in or delivery setup may need your attention.
-                      <% else %>
-                        <%= if @remote_checkout_enabled do %>
-                          We’ll add your items and notify you when your cart is ready. Continue to checkout here to review and pay. No download is needed.
-                        <% else %>
-                          <%= if @local_browser_enabled do %>
-                            Prepares your basket in the background. Open it on this computer to review and pay.
-                          <% else %>
-                            Compare prices and select products. Online checkout is coming later.
-                          <% end %>
-                        <% end %>
-                      <% end %>
-                    <% end %>
+                  <p class="mt-2 text-xs text-gray-500">
+                    Your rider shops at this supermarket. Prices are estimates; payment arrangements and delivery fees are pending.
                   </p>
-                  <div
-                    :if={
-                      helper_checkout or (@browser_checkout_enabled and store.id != "foodplus")
-                    }
-                    id={"#{store.id}-browser-checkout"}
-                    phx-hook="BrowserCheckout"
-                    phx-update="ignore"
-                    data-store={store.id}
-                    data-transport={if helper_checkout, do: "local-helper", else: "extension"}
-                    class="browser-checkout-panel"
-                  >
-                    <p data-browser-checkout-status role="status">
-                      Desktop Chrome or Edge extension required.
-                    </p>
-                    <div class="browser-checkout-actions">
-                      <button type="button" data-checkout-action="setup" hidden>
-                        Enable supermarket access
-                      </button>
-                      <button type="button" data-checkout-action="focus" hidden>
-                        Open supermarket
-                      </button>
-                      <button type="button" data-checkout-action="resume" hidden>
-                        Resume preparation
-                      </button>
-                      <button type="button" data-checkout-action="stop" hidden>Stop</button>
-                    </div>
-                    <a href={~p"/downloads/shopping-agent-extension.zip"} download>
-                      Download checkout extension
-                    </a>
-                    <p :if={helper_checkout} class="mt-2 text-xs text-gray-500">
-                      <a href={~p"/downloads/shopping-agent-local-helper.zip"} download>
-                        Download local Carrefour helper
-                      </a>
-                      · Follow its included setup guide once on this computer, then reload the extension. Your Carrefour session stays on your computer. Stop an attempt before preparing another cart.
-                    </p>
-                    <details>
-                      <summary>Install for the demo</summary>
-                      <p>
-                        Unzip the download, open chrome://extensions (or edge://extensions), enable Developer mode and choose Load unpacked. Select the extracted folder, then click Prepare cart again.
-                      </p>
-                      <p :if={!helper_checkout}>
-                        The extension asks for access to the selected supermarket. Login and payment stay on that store’s website. Phones are not supported by this extension.
-                      </p>
-                      <p :if={helper_checkout}>
-                        The helper requires desktop Chrome or Edge on macOS or Linux. Complete the helper installation before preparing a cart. Login and payment stay in the Carrefour browser window.
-                      </p>
-                    </details>
-                  </div>
-                  <div
-                    :if={cart_job}
-                    id={"#{store.id}-cart-status"}
-                    class="cart-status"
-                    aria-live="polite"
-                  >
-                    <p class="font-semibold">
-                      {case cart_job.status do
-                        "preparing" -> "Preparing your cart"
-                        "awaiting_input" -> "Your input is needed"
-                        "ready" -> "Cart ready · review and pay"
-                        "needs_attention" -> "Cart filled · action needed"
-                        "closed" -> "Cart window closed"
-                        _ -> "Cart needs review"
-                      end}
-                    </p>
-                    <p>{cart_job.message}</p>
-                    <button
-                      :if={cart_job.status == "awaiting_input"}
-                      phx-click="cart-window"
-                      phx-value-action="resume"
-                      phx-value-store={store.id}
-                    >
-                      Continue after completing the store prompt
-                    </button>
-                    <p>
-                      Prepared basket estimate: KES {cart_job.estimated_total}. Later list edits are not included.
-                    </p>
-                    <button
-                      :if={cart_job.status != "closed"}
-                      phx-click="cart-window"
-                      phx-value-action="open"
-                      phx-value-store={store.id}
-                      disabled={
-                        cart_job.status == "preparing" or
-                          Map.get(cart_job, :window_status) == "opening"
-                      }
-                    >
-                      {cond do
-                        Map.get(cart_job, :window_status) == "opening" -> "Opening cart…"
-                        cart_job.status in ["ready", "needs_attention"] -> "Continue to checkout"
-                        true -> "Review #{store.label} window"
-                      end}
-                    </button>
-                    <button
-                      :if={cart_job.status != "closed"}
-                      phx-click="cart-window"
-                      phx-value-action="close"
-                      phx-value-store={store.id}
-                    >
-                      Close cart window
-                    </button>
-                  </div>
                 </td>
               </tr>
             </tfoot>
@@ -896,4 +751,53 @@
       Tap a field in the store view, then type below. Use Next field to reach dropdowns or payment fields. Bank-app approvals, passkeys, file uploads and downloads may require a separate supported checkout flow. Do not refresh this page during payment.
     </p>
   </div>
+</section>
+
+<section
+  :if={@order_plan}
+  id="order-review"
+  class="fixed inset-0 z-50 overflow-y-auto bg-white p-8"
+  aria-labelledby="order-review-title"
+>
+  <h2 id="order-review-title" class="text-2xl font-bold">
+    Review your {@order_plan.store} order
+  </h2>
+  <p>One supermarket per order. Only the selected items below are included.</p>
+  <ul class="my-4">
+    <li :for={line <- @order_plan.products}>
+      {line.packs} × {line.name} — KES {line.expected_price} per pack
+    </li>
+  </ul>
+  <p>
+    Estimated groceries: KES {@order_plan.estimated_total}. Final prices and availability are confirmed by your rider.
+  </p>
+  <p :if={@order_plan.skipped_count > 0}>
+    {@order_plan.skipped_count} unselected item(s) are excluded.
+  </p>
+  <p>Delivery fee and payment arrangement: pending confirmation. No payment is collected here.</p>
+  <.form
+    for={@order_form}
+    id="place-order-form"
+    phx-submit="place-order"
+    class="my-6 max-w-lg space-y-4"
+  >
+    <.input field={@order_form[:customer_name]} label="Your name" required maxlength="120" />
+    <.input field={@order_form[:phone]} label="Phone number" type="tel" required maxlength="30" />
+    <.input
+      field={@order_form[:address]}
+      label="Delivery address and landmark"
+      type="textarea"
+      required
+      minlength="5"
+      maxlength="1000"
+    />
+    <.input
+      field={@order_form[:instructions]}
+      label="Delivery instructions (optional)"
+      type="textarea"
+      maxlength="2000"
+    />
+    <.button phx-disable-with="Placing order…">Place order</.button>
+  </.form>
+  <button phx-click="close-order" class="underline">Back to comparison</button>
 </section>

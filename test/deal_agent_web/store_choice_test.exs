@@ -110,7 +110,7 @@ defmodule DealAgentWeb.StoreChoiceTest do
     refute_receive {:store_search, _, _}
   end
 
-  test "store changes cannot hide an active cart", %{conn: conn} do
+  test "review keeps a snapshot when the comparison store changes", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     chat(view, "Add milk")
 
@@ -118,10 +118,13 @@ defmodule DealAgentWeb.StoreChoiceTest do
         do: assert_receive({:store_search, ^store, "milk"})
 
     view |> element("[phx-value-product-id='milk-1']") |> render_click()
-    view |> element("button[phx-click='shop-now'][phx-value-store='carrefour']") |> render_click()
+
+    view
+    |> element("button[phx-click='review-order'][phx-value-store='carrefour']")
+    |> render_click()
+
     chat(view, "Compare Quickmart")
-    assert has_element?(view, "#chat-messages", "Close the active cart")
-    assert has_element?(view, ".store-heading.store-carrefour")
-    refute_receive {:store_search, _, _}
+    assert has_element?(view, "#order-review", "Review your carrefour order")
+    assert has_element?(view, ".store-heading.store-quickmart")
   end
 end

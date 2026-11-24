@@ -9,7 +9,7 @@ defmodule DealAgentWeb.DeliveryLocationTest do
     :ok
   end
 
-  test "confirmed location drives in-cell searches and the same cart session", %{conn: conn} do
+  test "confirmed location drives in-cell searches and order estimates", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
     render_async(view, 1000)
@@ -33,42 +33,14 @@ defmodule DealAgentWeb.DeliveryLocationTest do
     render_async(view, 1000)
     view |> element("[phx-value-product-id='247170']") |> render_click()
     assert has_element?(view, "#carrefour-total", "KES 260.00")
-    view |> element("button[phx-click='shop-now'][phx-value-store='carrefour']") |> render_click()
-
-    assert_push_event(
-      view,
-      "cart-notification",
-      %{type: "success", message: "Cart filled at the confirmed delivery location."},
-      3000
-    )
-
-    open = "button[phx-click='cart-window'][phx-value-action='open'][phx-value-store='carrefour']"
-    assert has_element?(view, open, "Continue to checkout")
-    view |> element(open) |> render_click()
-    wait_until(fn -> has_element?(view, open <> "[disabled]", "Opening cart") end)
-    wait_until(fn -> has_element?(view, open <> ":not([disabled])", "Continue to checkout") end)
-    assert has_element?(view, "#carrefour-delivery", "Location confirmed")
-    assert has_element?(view, "#carrefour-cart-status", "Cart filled")
-
-    render_hook(view, "location-detected", %{
-      "latitude" => -1.367,
-      "longitude" => 36.936,
-      "accuracy" => 100
-    })
-
-    assert has_element?(view, "#location-message", "Close your active cart windows")
-    assert has_element?(view, "#carrefour-delivery", "Syokimau")
 
     view
-    |> element(
-      "button[phx-click='cart-window'][phx-value-action='close'][phx-value-store='carrefour']"
-    )
+    |> element("button[phx-click='review-order'][phx-value-store='carrefour']")
     |> render_click()
 
-    wait_until(fn -> has_element?(view, "#carrefour-delivery-form") end)
-    refute has_element?(view, ".carrefour-selection")
-    refute has_element?(view, ".carrefour-product")
-    assert has_element?(view, "#carrefour-total", "KES 0.00")
+    assert has_element?(view, "#order-review", "260")
+    assert has_element?(view, "#carrefour-delivery", "Location confirmed")
+    refute has_element?(view, "#carrefour-cart-status")
   end
 
   test "changing the location discards previous prices and requires confirmation again", %{

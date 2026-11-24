@@ -1,0 +1,124 @@
+defmodule DealAgentWeb.OperationsLive do
+  use DealAgentWeb, :live_view
+  alias DealAgent.{Orders, Dispatch}
+
+  def mount(_, session, socket) do
+    if session["operations_authorized"] do
+      if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
+      {:ok, load(socket)}
+    else
+      {:ok, redirect(socket, to: "/")}
+    end
+  end
+
+  defp load(socket),
+    do:
+      assign(socket,
+        orders: Orders.list(),
+        riders: Dispatch.riders(),
+        rider_form: to_form(%{}, as: :rider)
+      )
+
+  def handle_info(:refresh, socket) do
+    Process.send_after(self(), :refresh, 5000)
+    {:noreply, load(socket)}
+  end
+
+  def handle_event("create-rider", %{"rider" => attrs}, socket) do
+    case Dispatch.create_rider(attrs) do
+      {:ok, _} ->
+        {:noreply, load(socket)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Enter a rider name of up to 120 characters.")}
+    end
+  end
+
+  def handle_event("assign", %{"order_id" => id, "rider_id" => rider_id}, socket),
+    do: result(Dispatch.accept(id, rider_id), socket)
+
+  def handle_event("release", %{"id" => id}, socket),
+    do: result(Orders.transition(id, "awaiting_rider"), socket)
+
+  def handle_event("cancel", %{"id" => id}, socket),
+    do: result(Orders.transition(id, "cancelled"), socket)
+
+  defp result({:ok, _}, socket), do: {:noreply, load(socket)}
+
+  defp result(_, socket),
+    do:
+      {:noreply,
+       socket
+       |> load()
+       |> put_flash(
+         :error,
+         "This action is unavailable. Check the current order and rider status."
+       )}
+
+  def render(assigns) do
+    ~H"""
+    <main class="mx-auto max-w-5xl p-6 space-y-6">
+      <h1 class="text-3xl font-bold">Delivery operations</h1>
+      <p>
+        Orders appear on available riders’ private boards immediately. Riders accept one active order at a time. This board refreshes every five seconds.
+      </p>
+      <section class="rounded border p-4 space-y-3">
+        <h2 class="text-xl font-semibold">Your riders</h2>
+        <.form for={@rider_form} id="create-rider" phx-submit="create-rider">
+          <.input field={@rider_form[:name]} label="Rider name" required maxlength="120" />
+          <.button>Add rider</.button>
+        </.form>
+        <p :for={rider <- @riders}>
+          {rider.name} · {if rider.available, do: "Available", else: "Offline"} ·
+          <a href={"/rider/#{rider.token}"} class="underline">Private rider board</a>
+        </p>
+        <p>
+          Share each private board link only with its rider. The link grants access to assigned customer details.
+        </p>
+      </section>
+      <section
+        :for={order <- @orders}
+        id={"ops-order-#{order.id}"}
+        class="rounded border p-4 space-y-3"
+      >
+        <h2 class="font-semibold">
+          {order.store} · {DealAgentWeb.OrderLive.status_label(order.status)}
+        </h2>
+        <p>{order.customer_name} · {order.phone} · {order.address}</p>
+        <p>{order.instructions}</p>
+        <ul>
+          <li :for={item <- order.items}>{item["packs"]} × {item["name"]}</li>
+        </ul>
+        <p>Estimate: KES {order.estimated_total} · Counter: {order.actual_total || "pending"}</p>
+        <p>Rider: {order.rider || "awaiting assignment"} · Payment arrangement pending</p>
+        <form :if={order.status == "awaiting_rider"} phx-submit="assign">
+          <input type="hidden" name="order_id" value={order.id} />
+          <select name="rider_id" required aria-label="Assign rider">
+            <option value="">Choose available rider</option>
+            <option :for={r <- @riders} :if={r.available} value={r.id}>{r.name}</option>
+          </select>
+          <.button>Assign rider</.button>
+        </form>
+        <button
+          :if={order.status == "assigned"}
+          phx-click="release"
+          phx-value-id={order.id}
+          class="underline"
+        >
+          Return to dispatch queue
+        </button>
+        <button
+          :if={order.status in ["awaiting_rider", "assigned", "shopping", "at_counter"]}
+          phx-click="cancel"
+          phx-value-id={order.id}
+          data-confirm="Cancel this order?"
+          class="underline"
+        >
+          Cancel order
+        </button>
+      </section>
+      <p :if={@orders == []}>No orders yet.</p>
+    </main>
+    """
+  end
+end

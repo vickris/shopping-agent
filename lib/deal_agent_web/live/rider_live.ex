@@ -1,0 +1,147 @@
+defmodule DealAgentWeb.RiderLive do
+  use DealAgentWeb, :live_view
+  alias DealAgent.Dispatch
+
+  def mount(%{"token" => token}, _, socket) do
+    case Dispatch.by_token(token) do
+      nil ->
+        {:ok, socket |> put_flash(:error, "Rider link is invalid.") |> redirect(to: "/")}
+
+      rider ->
+        if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
+        {:ok, socket |> assign(:rider, rider) |> load()}
+    end
+  end
+
+  defp load(socket) do
+    rider = Dispatch.by_token(socket.assigns.rider.token)
+    assign(socket, rider: rider, jobs: Dispatch.jobs(rider))
+  end
+
+  def handle_info(:refresh, socket) do
+    Process.send_after(self(), :refresh, 5000)
+    {:noreply, load(socket)}
+  end
+
+  def handle_event("availability", _, socket) do
+    Dispatch.availability(socket.assigns.rider, not socket.assigns.rider.available)
+    {:noreply, load(socket)}
+  end
+
+  def handle_event("accept", %{"id" => id}, socket),
+    do: result(Dispatch.accept(id, socket.assigns.rider.id), socket)
+
+  def handle_event("advance", %{"order_id" => id, "status" => status} = attrs, socket),
+    do: result(Dispatch.advance(id, socket.assigns.rider.id, status, attrs), socket)
+
+  defp result({:ok, _}, socket), do: {:noreply, load(socket)}
+
+  defp result(_, socket),
+    do:
+      {:noreply,
+       socket
+       |> load()
+       |> put_flash(
+         :error,
+         "Action could not be completed. Check availability, current status and any required amount."
+       )}
+
+  def render(assigns) do
+    ~H"""
+    <main class="mx-auto max-w-2xl p-5 space-y-6">
+      <h1 class="text-2xl font-bold">{@rider.name}’s rider board</h1>
+      <button
+        id="rider-availability"
+        phx-click="availability"
+        class="rounded bg-blue-800 p-3 text-white"
+      >
+        {if @rider.available, do: "Go offline", else: "Go available"}
+      </button>
+      <p>
+        Available riders see new order offers here. Accepting reserves the job. Updates refresh every five seconds.
+      </p>
+      <p :if={@jobs == []}>No jobs available.</p>
+      <article
+        :for={order <- @jobs}
+        id={"rider-order-#{order.id}"}
+        class="rounded border p-4 space-y-4"
+      >
+        <h2 class="font-bold">{order.store} · {DealAgentWeb.OrderLive.status_label(order.status)}</h2>
+        <p>Groceries estimate: KES {order.estimated_total}</p>
+        <button
+          :if={order.status == "awaiting_rider"}
+          phx-click="accept"
+          phx-value-id={order.id}
+          class="rounded bg-blue-800 p-3 text-white"
+        >
+          Accept order
+        </button>
+        <div :if={order.rider_id == @rider.id} class="space-y-4">
+          <p>{order.customer_name} · {order.phone}</p>
+          <p>Deliver to: {order.address}</p>
+          <p>{order.instructions}</p>
+          <ul>
+            <li :for={item <- order.items}>
+              {item["packs"]} × {item["name"]} · KES {item["expected_price"]} per pack
+            </li>
+          </ul>
+          <p>
+            Contact the customer before any substitution or price change. Do not purchase unapproved replacements.
+          </p>
+          <button
+            :if={order.status == "assigned"}
+            phx-click="advance"
+            phx-value-order_id={order.id}
+            phx-value-status="shopping"
+            class="underline"
+          >
+            Start shopping
+          </button>
+          <form :if={order.status == "shopping"} phx-submit="advance" class="space-y-3">
+            <input type="hidden" name="order_id" value={order.id} /><input
+              type="hidden"
+              name="status"
+              value="at_counter"
+            />
+            <label>
+              Counter total (KES)<input
+                type="number"
+                name="actual_total"
+                min="0"
+                step="0.01"
+                required
+                class="block rounded border"
+              />
+            </label>
+            <.button>At counter · request payment arrangement</.button>
+          </form>
+          <div :if={order.status == "at_counter"}>
+            <p>
+              Payment arrangement needed. Contact operations before purchasing. Counter total: KES {order.actual_total}.
+            </p>
+            <button
+              phx-click="advance"
+              phx-value-order_id={order.id}
+              phx-value-status="out_for_delivery"
+              data-confirm="Have the purchase and payment arrangement been confirmed with operations?"
+              class="underline"
+            >
+              Purchase confirmed · start delivery
+            </button>
+          </div>
+          <button
+            :if={order.status == "out_for_delivery"}
+            phx-click="advance"
+            phx-value-order_id={order.id}
+            phx-value-status="delivered"
+            data-confirm="Has the customer received this order?"
+            class="underline"
+          >
+            Confirm delivered
+          </button>
+        </div>
+      </article>
+    </main>
+    """
+  end
+end

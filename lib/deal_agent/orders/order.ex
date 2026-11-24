@@ -14,6 +14,7 @@ defmodule DealAgent.Orders.Order do
     field :instructions, :string
     field :status, :string, default: "awaiting_rider"
     field :rider, :string
+    field :rider_id, Ecto.UUID
     field :payment_status, :string, default: "arrangement_pending"
     timestamps(type: :utc_datetime)
   end

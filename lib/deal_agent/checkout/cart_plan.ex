@@ -2,7 +2,7 @@ defmodule DealAgent.Checkout.CartPlan do
   @moduledoc "Validated snapshot of a user-selected supermarket basket, including partial shopping lists."
   alias DealAgent.Shopping.Selection
 
-  @stores [:carrefour, :quickmart, :naivas]
+  @stores [:carrefour, :quickmart, :naivas, :foodplus]
 
   def build(items, selections, store) when store in @stores and items != [] do
     lines = items |> Enum.map(&selections[&1.id]) |> Enum.reject(&is_nil/1)
@@ -75,6 +75,7 @@ defmodule DealAgent.Checkout.CartPlan do
 
   defp hosts(:carrefour), do: ["www.carrefour.ke", "carrefour.ke"]
   defp hosts(:quickmart), do: ["www.quickmart.co.ke", "quickmart.co.ke"]
+  defp hosts(:foodplus), do: ["foodplus.co.ke", "www.foodplus.co.ke"]
   defp hosts(:naivas), do: ["www.naivas.online", "naivas.online"]
   defp valid_path?(path, id, :carrefour), do: String.ends_with?(path, "/p/#{id}")
 

@@ -10,6 +10,10 @@ defmodule DealAgentWeb.Router do
     plug :put_secure_browser_headers
   end
 
+  pipeline :operations do
+    plug DealAgentWeb.OperationsAuth
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end
@@ -23,6 +27,13 @@ defmodule DealAgentWeb.Router do
     pipe_through :browser
 
     live "/", ShopperLive
+    live "/orders/:token", OrderLive
+    live "/rider/:token", RiderLive
+  end
+
+  scope "/operations", DealAgentWeb do
+    pipe_through [:browser, :operations]
+    live "/", OperationsLive
   end
 
   # Other scopes may use custom stacks.

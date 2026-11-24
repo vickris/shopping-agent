@@ -208,13 +208,11 @@ defmodule DealAgentWeb.ShopperLiveTest do
     view |> element("[phx-value-product-id='701']") |> render_click()
     assert has_element?(view, ".foodplus-selection", "Selected for milk")
     assert has_element?(view, "#foodplus-total", "KES 280.00")
-    assert has_element?(view, "#foodplus-total button[phx-click='shop-now'][disabled]")
-    assert has_element?(view, "#foodplus-checkout-notice", "not supported yet")
+    assert has_element?(view, "#foodplus-total button[phx-click='review-order']:not([disabled])")
+    view |> element("#foodplus-total button") |> render_click()
+    assert has_element?(view, "#order-review", "Review your foodplus order")
+    view |> element("button[phx-click='close-order']") |> render_click()
 
-    assert render_click(view, "shop-now", %{"store" => "foodplus"}) =~
-             "Foodplus checkout is unavailable"
-
-    refute has_element?(view, "#foodplus-cart-status")
     view |> form(".foodplus-selection form", %{packs: "5"}) |> render_submit()
     assert has_element?(view, "#foodplus-total", "KES 350.00")
     view |> element("[phx-value-product-id='naivas-milk']") |> render_click()
@@ -336,103 +334,28 @@ defmodule DealAgentWeb.ShopperLiveTest do
     assert has_element?(view, ".carrefour-product", "Brookside Whole Milk 1L")
   end
 
-  test "shop now needs complete selections and alerts only after cart verification", %{conn: conn} do
-    {:ok, view, _} = live(conn, "/")
-    add_item(view, "milk")
-    render_async(view, 1000)
-
-    assert has_element?(
-             view,
-             "button[phx-click='shop-now'][phx-value-store='carrefour'][disabled]"
-           )
-
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
-
-    refute has_element?(
-             view,
-             "button[phx-click='shop-now'][phx-value-store='carrefour'][disabled]"
-           )
-
-    view |> element("button[phx-click='shop-now'][phx-value-store='carrefour']") |> render_click()
-
-    assert_push_event(
-      view,
-      "cart-notification",
-      %{
-        type: "success",
-        message:
-          "Your Carrefour cart is filled and verified. Review it and pay in the Carrefour browser window."
-      },
-      3000
-    )
-
-    assert has_element?(view, "#carrefour-cart-status", "Cart ready")
-    view |> element("button[phx-value-action='close']") |> render_click()
-  end
-
-  test "shop now accepts selected products while missing rows are skipped", %{conn: conn} do
+  test "order review needs a selection and explicitly excludes missing rows", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
     add_item(view, "bread")
     render_async(view, 1000)
-
-    assert has_element?(
-             view,
-             "button[phx-click='shop-now'][phx-value-store='carrefour'][disabled]"
-           )
-
+    assert has_element?(view, "#carrefour-total button[disabled]")
     view |> element("[phx-value-product-id='milk-1']") |> render_click()
-
-    refute has_element?(
-             view,
-             "button[phx-click='shop-now'][phx-value-store='carrefour'][disabled]"
-           )
-
-    assert has_element?(view, "#carrefour-total", "1 unselected item(s) will be skipped")
-    assert has_element?(view, "#carrefour-total", "KES 378.00")
-    view |> element("button[phx-click='shop-now'][phx-value-store='carrefour']") |> render_click()
-    assert_push_event(view, "cart-notification", %{type: "success"}, 3000)
-    assert has_element?(view, "#carrefour-cart-status", "Cart ready")
-
-    view
-    |> element("button[phx-value-action='close'][phx-value-store='carrefour']")
-    |> render_click()
+    view |> element("#carrefour-total button") |> render_click()
+    assert has_element?(view, "#order-review", "1 unselected item(s) are excluded")
+    assert has_element?(view, "#order-review", "378")
+    refute has_element?(view, "#carrefour-cart-status")
   end
 
-  test "Quickmart pauses for delivery input and continues its own cart", %{conn: conn} do
+  test "Quickmart orders are reviewed without a supermarket cart or address prompt", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
     render_async(view, 1000)
     view |> element("[phx-value-product-id='quick-milk']") |> render_click()
-    view |> element("button[phx-click='shop-now'][phx-value-store='quickmart']") |> render_click()
-
-    assert_push_event(
-      view,
-      "cart-notification",
-      %{message: "Enter your Quickmart delivery location, then continue."},
-      3000
-    )
-
-    assert has_element?(view, "#quickmart-cart-status", "Your input is needed")
-    refute has_element?(view, "#carrefour-cart-status")
-
-    view
-    |> element("button[phx-value-action='resume'][phx-value-store='quickmart']")
-    |> render_click()
-
-    assert_push_event(
-      view,
-      "cart-notification",
-      %{type: "success", message: "Your Quickmart cart is filled and verified."},
-      3000
-    )
-
-    assert has_element?(view, "#quickmart-cart-status", "Cart filled")
-    refute has_element?(view, "button[phx-value-action='resume']")
-
-    view
-    |> element("button[phx-value-action='close'][phx-value-store='quickmart']")
-    |> render_click()
+    view |> element("#quickmart-total button") |> render_click()
+    assert has_element?(view, "#order-review", "Review your quickmart order")
+    assert has_element?(view, "#place-order-form textarea[name='order[address]']")
+    refute has_element?(view, "#quickmart-cart-status")
   end
 
   test "server access denials explain missing hits without claiming no delivery", %{conn: conn} do

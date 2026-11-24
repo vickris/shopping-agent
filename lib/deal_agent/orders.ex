@@ -46,7 +46,12 @@ defmodule DealAgent.Orders do
         do: Repo.rollback(:invalid_transition)
 
       changes = %{status: target}
-      changes = if target == "awaiting_rider", do: Map.put(changes, :rider, nil), else: changes
+
+      changes =
+        if target == "awaiting_rider",
+          do: Map.merge(changes, %{rider: nil, rider_id: nil}),
+          else: changes
+
       cs = Ecto.Changeset.change(order, changes)
 
       cs =

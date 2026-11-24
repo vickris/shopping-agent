@@ -1,0 +1,69 @@
+defmodule DealAgentWeb.DispatchFlowTest do
+  use DealAgentWeb.ConnCase, async: false
+  import Phoenix.LiveViewTest
+  alias DealAgent.{Orders, Dispatch}
+
+  test "rider claims order and customer tracking reflects delivery progress", %{conn: conn} do
+    {:ok, order} =
+      Orders.place(
+        %{
+          store: "naivas",
+          products: [%{name: "Milk", packs: 1, expected_price: "100"}],
+          estimated_total: "100"
+        },
+        %{
+          "request_key" => Ecto.UUID.generate(),
+          "customer_name" => "Chris",
+          "phone" => "0700000000",
+          "address" => "Nairobi home"
+        }
+      )
+
+    {:ok, rider} = Dispatch.create_rider(%{"name" => "Alice"})
+    {:ok, view, _} = live(conn, "/rider/#{rider.token}")
+    refute render(view) =~ "Nairobi home"
+    view |> element("#rider-availability") |> render_click()
+    view |> element("button[phx-click='accept']") |> render_click()
+    assert render(view) =~ "Nairobi home"
+    view |> element("button[phx-value-status='shopping']") |> render_click()
+    view |> form("form[phx-submit='advance']", actual_total: "110") |> render_submit()
+    token = Phoenix.Token.sign(DealAgentWeb.Endpoint, "customer-order", order.id)
+    {:ok, tracking, _} = live(conn, "/orders/#{token}")
+    assert has_element?(tracking, "#order-status", "At counter")
+    assert render(tracking) =~ "110"
+    view |> element("button[phx-value-status='out_for_delivery']") |> render_click()
+    view |> element("button[phx-value-status='delivered']") |> render_click()
+    assert Orders.get(order.id).status == "delivered"
+  end
+
+  test "operations fails closed without credentials", %{conn: conn} do
+    previous = System.get_env("OPERATIONS_PASSWORD")
+    System.delete_env("OPERATIONS_PASSWORD")
+    on_exit(fn -> if previous, do: System.put_env("OPERATIONS_PASSWORD", previous) end)
+    assert get(conn, "/operations").status == 503
+  end
+
+  test "operations requires credentials and can register a rider", %{conn: conn} do
+    old = Map.new(~w(OPERATIONS_USER OPERATIONS_PASSWORD), &{&1, System.get_env(&1)})
+    System.put_env("OPERATIONS_USER", "dispatcher")
+    System.put_env("OPERATIONS_PASSWORD", "test-only-password")
+
+    on_exit(fn ->
+      for {k, v} <- old, do: if(v, do: System.put_env(k, v), else: System.delete_env(k))
+    end)
+
+    assert get(conn, "/operations").status == 401
+
+    conn =
+      put_req_header(
+        conn,
+        "authorization",
+        Plug.BasicAuth.encode_basic_auth("dispatcher", "test-only-password")
+      )
+
+    {:ok, view, _} = live(conn, "/operations")
+    view |> form("#create-rider", rider: %{name: "Alice"}) |> render_submit()
+    assert render(view) =~ "Private rider board"
+    assert [%{name: "Alice"}] = Dispatch.riders()
+  end
+end

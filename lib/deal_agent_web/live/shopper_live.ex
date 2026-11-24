@@ -75,6 +75,9 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:remote_store, nil)
      |> assign(:shopping_list, ShoppingList.new())
      |> assign(:cart_jobs, %{})
+     |> assign(:order_plan, nil)
+     |> assign(:order_request_key, Ecto.UUID.generate())
+     |> assign(:order_form, to_form(%{}, as: :order))
      |> assign(:candidate_filters, %{})
      |> assign(:store_queries, %{})
      |> assign(:delivery_sessions, %{})
@@ -93,6 +96,47 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:carrefour_results, %{})
      |> assign_item_form()
      |> assign_chat_form()}
+  end
+
+  def handle_event("review-order", params, socket) do
+    with store when not is_nil(store) <- store_for(params),
+         {:ok, plan} <-
+           CartPlan.build(
+             socket.assigns.shopping_list.items,
+             socket.assigns[store.selections_key],
+             String.to_existing_atom(store.id)
+           ) do
+      {:noreply,
+       assign(socket,
+         order_plan: plan,
+         order_request_key: Ecto.UUID.generate(),
+         order_form: to_form(%{}, as: :order)
+       )}
+    else
+      _ ->
+        {:noreply,
+         put_flash(socket, :error, "Select at least one valid product in this supermarket first.")}
+    end
+  end
+
+  def handle_event("close-order", _, socket), do: {:noreply, assign(socket, :order_plan, nil)}
+
+  def handle_event("place-order", %{"order" => attrs}, socket) do
+    if socket.assigns.order_plan do
+      attrs = Map.put(attrs, "request_key", socket.assigns.order_request_key)
+
+      case DealAgent.Orders.place(socket.assigns.order_plan, attrs) do
+        {:ok, order} ->
+          token = Phoenix.Token.sign(DealAgentWeb.Endpoint, "customer-order", order.id)
+          {:noreply, push_navigate(socket, to: "/orders/#{token}")}
+
+        {:error, changeset} ->
+          {:noreply,
+           assign(socket, :order_form, to_form(%{changeset | action: :insert}, as: :order))}
+      end
+    else
+      {:noreply, put_flash(socket, :error, "Review your basket before placing an order.")}
+    end
   end
 
   def handle_event("location-error", %{"reason" => reason}, socket) do

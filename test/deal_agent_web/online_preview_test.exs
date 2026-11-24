@@ -24,12 +24,12 @@ defmodule DealAgentWeb.OnlinePreviewTest do
     assert has_element?(view, ".carrefour-product")
     view |> element("[phx-value-product-id='milk-1']") |> render_click()
     assert has_element?(view, ".carrefour-selection")
-    assert has_element?(view, "#carrefour-total button[disabled]", "Checkout unavailable")
+    assert has_element?(view, "#carrefour-total button:not([disabled])", "Place order")
+    view |> element("#carrefour-total button") |> render_click()
+    assert has_element?(view, "#order-review")
     refute has_element?(view, "#carrefour-delivery-form")
 
     for {event, params} <- [
-          {"shop-now", %{"store" => "carrefour"}},
-          {"shop-now", %{"store" => "foodplus"}},
           {"setup-delivery", %{"store" => "carrefour", "area" => "Syokimau"}},
           {"delivery-window", %{"store" => "carrefour", "action" => "open"}},
           {"cart-window", %{"store" => "carrefour", "action" => "open"}}
