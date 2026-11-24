@@ -8,6 +8,7 @@ defmodule DealAgent.Orders.Order do
     field :items, {:array, :map}
     field :estimated_total, :decimal
     field :actual_total, :decimal
+    field :counter_approved, :boolean, default: false
     field :customer_name, :string
     field :phone, :string
     field :address, :string

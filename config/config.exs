@@ -75,7 +75,12 @@ config :phoenix, :filter_parameters, [
   "longitude",
   "accuracy",
   "remote_input",
-  "remote_frame"
+  "remote_frame",
+  "order",
+  "customer_name",
+  "phone",
+  "address",
+  "instructions"
 ]
 
 # Import environment specific config. This must remain at the bottom

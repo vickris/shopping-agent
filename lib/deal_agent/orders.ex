@@ -38,12 +38,42 @@ defmodule DealAgent.Orders do
     end
   end
 
+  def cancel_customer(id) do
+    Repo.transaction(fn ->
+      order = lock(id)
+
+      unless order.status in ["awaiting_rider", "assigned"],
+        do: Repo.rollback(:invalid_transition)
+
+      case transition(id, "cancelled") do
+        {:ok, updated} -> updated
+        {:error, error} -> Repo.rollback(error)
+      end
+    end)
+  end
+
+  @doc false
+  def lock(id) do
+    with {:ok, uuid} <- Ecto.UUID.cast(id),
+         %Order{} = order <- Repo.one(from o in Order, where: o.id == ^uuid, lock: "FOR UPDATE") do
+      order
+    else
+      _ -> Repo.rollback(:not_found)
+    end
+  end
+
   def transition(id, target, attrs \\ %{}) do
     Repo.transaction(fn ->
-      order = Repo.one!(from o in Order, where: o.id == ^id, lock: "FOR UPDATE")
+      order = lock(id)
 
       unless target in Map.get(@transitions, order.status, []),
         do: Repo.rollback(:invalid_transition)
+
+      if target == "at_counter" and not DealAgent.Fulfillment.complete?(order.items),
+        do: Repo.rollback(:items_incomplete)
+
+      if target == "out_for_delivery" and not order.counter_approved,
+        do: Repo.rollback(:counter_approval_pending)
 
       changes = %{status: target}
 
@@ -69,7 +99,10 @@ defmodule DealAgent.Orders do
             cs
             |> Ecto.Changeset.cast(attrs, [:actual_total])
             |> Ecto.Changeset.validate_required([:actual_total])
-            |> Ecto.Changeset.validate_number(:actual_total, greater_than_or_equal_to: 0),
+            |> Ecto.Changeset.validate_number(:actual_total,
+              greater_than_or_equal_to: 0,
+              less_than_or_equal_to: Decimal.new("9999999999.99")
+            ),
           else: cs
 
       case Repo.update(cs) do

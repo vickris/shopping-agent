@@ -22,6 +22,32 @@ defmodule DealAgentWeb.OrderLive do
     {:noreply, assign(socket, :order, Orders.get(socket.assigns.order.id))}
   end
 
+  def handle_event(
+        "decide",
+        %{"index" => index, "proposal" => proposal, "decision" => decision},
+        socket
+      ),
+      do:
+        result(
+          DealAgent.Fulfillment.decide(socket.assigns.order.id, index, proposal, decision),
+          socket
+        )
+
+  def handle_event("approve-counter", %{"amount" => amount}, socket),
+    do: result(DealAgent.Fulfillment.approve_counter(socket.assigns.order.id, amount), socket)
+
+  def handle_event("cancel", _, socket),
+    do: result(Orders.cancel_customer(socket.assigns.order.id), socket)
+
+  defp result({:ok, order}, socket), do: {:noreply, assign(socket, :order, order)}
+
+  defp result(_, socket),
+    do:
+      {:noreply,
+       socket
+       |> assign(:order, Orders.get(socket.assigns.order.id))
+       |> put_flash(:error, "The order has changed. Review its current status and try again.")}
+
   def render(assigns) do
     ~H"""
     <main class="mx-auto max-w-2xl p-6 space-y-5">
@@ -33,9 +59,37 @@ defmodule DealAgentWeb.OrderLive do
       </p>
       <p :if={@order.rider}>Rider: {@order.rider}</p>
       <p>Supermarket: {@order.store}</p>
-      <ul>
-        <li :for={item <- @order.items}>{item["packs"]} × {item["name"]}</li>
-      </ul>
+      <div :for={{item, index} <- Enum.with_index(@order.items)} class="rounded border p-3 space-y-2">
+        <p>{item["packs"]} × {item["name"]} · {item["fulfillment"] || "pending"}</p>
+        <div :if={item["proposal"]}>
+          <p :if={item["proposal"]["kind"] == "omit"}>
+            This item is unavailable. Remove it from your order?
+          </p>
+          <p :if={item["proposal"]["kind"] == "replace"}>
+            Proposed item: {item["proposal"]["name"]}, {item["packs"]} pack(s) at KES {item[
+              "proposal"
+            ]["price"]} each.
+          </p>
+          <button
+            phx-click="decide"
+            phx-value-index={index}
+            phx-value-proposal={item["proposal"]["id"]}
+            phx-value-decision="approve"
+            class="underline"
+          >
+            Approve change
+          </button>
+          <button
+            phx-click="decide"
+            phx-value-index={index}
+            phx-value-proposal={item["proposal"]["id"]}
+            phx-value-decision="reject"
+            class="underline"
+          >
+            Reject change
+          </button>
+        </div>
+      </div>
       <p>Estimated groceries: KES {@order.estimated_total}</p>
       <p :if={@order.actual_total}>Counter total: KES {@order.actual_total}</p>
       <p :if={@order.status == "at_counter"}>
@@ -44,6 +98,25 @@ defmodule DealAgentWeb.OrderLive do
       <p>
         Payment arrangement and delivery fee are pending confirmation. This page does not collect payment.
       </p>
+      <button
+        :if={@order.status == "at_counter" and not @order.counter_approved}
+        phx-click="approve-counter"
+        phx-value-amount={to_string(@order.actual_total)}
+        class="underline"
+      >
+        Approve counter total of KES {@order.actual_total}
+      </button>
+      <p :if={@order.counter_approved}>
+        Counter total approved. Payment arrangement remains separate.
+      </p>
+      <button
+        :if={@order.status in ["awaiting_rider", "assigned"]}
+        phx-click="cancel"
+        data-confirm="Cancel this order?"
+        class="underline"
+      >
+        Cancel order
+      </button>
       <p>Delivery to: {@order.address}</p>
       <a href="/" class="underline">Compare another basket</a>
     </main>

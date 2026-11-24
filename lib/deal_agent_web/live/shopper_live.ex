@@ -98,6 +98,10 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign_chat_form()}
   end
 
+  # Old open tabs must enter the order review instead of starting supermarket checkout.
+  def handle_event(event, params, socket) when event in ["shop-now"],
+    do: handle_event("review-order", params, socket)
+
   def handle_event("review-order", params, socket) do
     with store when not is_nil(store) <- store_for(params),
          {:ok, plan} <-

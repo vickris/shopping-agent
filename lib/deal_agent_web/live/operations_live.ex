@@ -87,10 +87,15 @@ defmodule DealAgentWeb.OperationsLive do
         <p>{order.customer_name} · {order.phone} · {order.address}</p>
         <p>{order.instructions}</p>
         <ul>
-          <li :for={item <- order.items}>{item["packs"]} × {item["name"]}</li>
+          <li :for={item <- order.items}>
+            {item["packs"]} × {item["name"]} · {item["fulfillment"] || "pending"}
+          </li>
         </ul>
         <p>Estimate: KES {order.estimated_total} · Counter: {order.actual_total || "pending"}</p>
         <p>Rider: {order.rider || "awaiting assignment"} · Payment arrangement pending</p>
+        <p :if={order.status == "at_counter"}>
+          Customer total approval: {if order.counter_approved, do: "Approved", else: "Pending"}
+        </p>
         <form :if={order.status == "awaiting_rider"} phx-submit="assign">
           <input type="hidden" name="order_id" value={order.id} />
           <select name="rider_id" required aria-label="Assign rider">

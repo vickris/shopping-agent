@@ -30,8 +30,17 @@ defmodule DealAgent.OrdersTest do
              Orders.transition(order.id, "assigned", %{"rider" => "Rider 2"})
 
     assert {:ok, _} = Orders.transition(order.id, "shopping")
+    assert {:ok, _} = DealAgent.Fulfillment.update_item(order.id, nil, 0, "collect")
     assert {:error, _} = Orders.transition(order.id, "at_counter", %{"actual_total" => "-1"})
     assert {:ok, _} = Orders.transition(order.id, "at_counter", %{"actual_total" => "210"})
+    assert {:error, :counter_approval_pending} = Orders.transition(order.id, "out_for_delivery")
+
+    assert {:ok, _} =
+             DealAgent.Fulfillment.approve_counter(
+               order.id,
+               to_string(Orders.get(order.id).actual_total)
+             )
+
     assert {:ok, _} = Orders.transition(order.id, "out_for_delivery")
     assert {:ok, order} = Orders.transition(order.id, "delivered")
     assert order.payment_status == "arrangement_pending"

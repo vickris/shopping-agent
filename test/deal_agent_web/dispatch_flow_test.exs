@@ -26,11 +26,24 @@ defmodule DealAgentWeb.DispatchFlowTest do
     view |> element("button[phx-click='accept']") |> render_click()
     assert render(view) =~ "Nairobi home"
     view |> element("button[phx-value-status='shopping']") |> render_click()
+
+    view
+    |> form("form[phx-submit='item']", name: "Alternative milk", price: "110")
+    |> render_submit()
+
+    token = Phoenix.Token.sign(DealAgentWeb.Endpoint, "customer-order", order.id)
+    {:ok, customer, _} = live(conn, "/orders/#{token}")
+    assert render(customer) =~ "Alternative milk"
+    customer |> element("button[phx-value-decision='approve']") |> render_click()
+    send(view.pid, :refresh)
+    render(view)
+    view |> element("button[phx-value-action='collect']") |> render_click()
     view |> form("form[phx-submit='advance']", actual_total: "110") |> render_submit()
     token = Phoenix.Token.sign(DealAgentWeb.Endpoint, "customer-order", order.id)
     {:ok, tracking, _} = live(conn, "/orders/#{token}")
     assert has_element?(tracking, "#order-status", "At counter")
     assert render(tracking) =~ "110"
+    tracking |> element("button[phx-click='approve-counter']") |> render_click()
     view |> element("button[phx-value-status='out_for_delivery']") |> render_click()
     view |> element("button[phx-value-status='delivered']") |> render_click()
     assert Orders.get(order.id).status == "delivered"

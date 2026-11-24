@@ -34,6 +34,17 @@ defmodule DealAgentWeb.RiderLive do
   def handle_event("advance", %{"order_id" => id, "status" => status} = attrs, socket),
     do: result(Dispatch.advance(id, socket.assigns.rider.id, status, attrs), socket)
 
+  def handle_event(
+        "item",
+        %{"order_id" => id, "index" => index, "action" => action} = attrs,
+        socket
+      ),
+      do:
+        result(
+          DealAgent.Fulfillment.update_item(id, socket.assigns.rider.id, index, action, attrs),
+          socket
+        )
+
   defp result({:ok, _}, socket), do: {:noreply, load(socket)}
 
   defp result(_, socket),
@@ -80,14 +91,67 @@ defmodule DealAgentWeb.RiderLive do
           <p>{order.customer_name} · {order.phone}</p>
           <p>Deliver to: {order.address}</p>
           <p>{order.instructions}</p>
-          <ul>
-            <li :for={item <- order.items}>
-              {item["packs"]} × {item["name"]} · KES {item["expected_price"]} per pack
-            </li>
-          </ul>
-          <p>
-            Contact the customer before any substitution or price change. Do not purchase unapproved replacements.
-          </p>
+          <div
+            :for={{item, index} <- Enum.with_index(order.items)}
+            class="rounded border p-3 space-y-2"
+          >
+            <p>
+              {item["packs"]} × {item["name"]} · KES {item["expected_price"]} per pack · {item[
+                "fulfillment"
+              ] || "pending"}
+            </p>
+            <div :if={order.status == "shopping"}>
+              <button
+                phx-click="item"
+                phx-value-order_id={order.id}
+                phx-value-index={index}
+                phx-value-action="collect"
+                disabled={not is_nil(item["proposal"]) or item["fulfillment"] == "omitted"}
+                class="underline"
+              >
+                Mark collected
+              </button>
+              <button
+                phx-click="item"
+                phx-value-order_id={order.id}
+                phx-value-index={index}
+                phx-value-action="unavailable"
+                class="underline"
+              >
+                Unavailable · ask to remove
+              </button>
+              <form phx-submit="item" class="my-3 space-y-2">
+                <input type="hidden" name="order_id" value={order.id} /><input
+                  type="hidden"
+                  name="index"
+                  value={index}
+                /><input type="hidden" name="action" value="replace" />
+                <label>
+                  Replacement or updated item name<input
+                    name="name"
+                    required
+                    maxlength="200"
+                    class="block rounded border"
+                  />
+                </label>
+                <label>
+                  Proposed price per pack (KES)<input
+                    name="price"
+                    type="number"
+                    min="0"
+                    max="99999999.99"
+                    step="0.01"
+                    required
+                    class="block rounded border"
+                  />
+                </label>
+                <.button>Request customer approval</.button>
+              </form>
+              <p :if={item["proposal"]}>
+                Awaiting customer decision. Do not collect a replacement before approval.
+              </p>
+            </div>
+          </div>
           <button
             :if={order.status == "assigned"}
             phx-click="advance"
@@ -118,6 +182,9 @@ defmodule DealAgentWeb.RiderLive do
           <div :if={order.status == "at_counter"}>
             <p>
               Payment arrangement needed. Contact operations before purchasing. Counter total: KES {order.actual_total}.
+              Customer total approval: {if order.counter_approved,
+                do: "Approved",
+                else: "Awaiting customer"}.
             </p>
             <button
               phx-click="advance"

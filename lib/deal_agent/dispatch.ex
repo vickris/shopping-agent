@@ -34,7 +34,13 @@ defmodule DealAgent.Dispatch do
 
   def accept(id, rider_id) do
     Repo.transaction(fn ->
-      rider = Repo.one!(from r in Rider, where: r.id == ^rider_id, lock: "FOR UPDATE")
+      rider =
+        with {:ok, uuid} <- Ecto.UUID.cast(rider_id),
+             %Rider{} = rider <-
+               Repo.one(from r in Rider, where: r.id == ^uuid, lock: "FOR UPDATE"),
+             do: rider
+
+      unless is_struct(rider, Rider), do: Repo.rollback(:rider_unavailable)
 
       if not rider.available or
            Repo.exists?(
@@ -52,7 +58,7 @@ defmodule DealAgent.Dispatch do
 
   def advance(id, rider_id, target, attrs) do
     Repo.transaction(fn ->
-      order = Repo.one!(from o in Order, where: o.id == ^id, lock: "FOR UPDATE")
+      order = Orders.lock(id)
 
       unless order.rider_id == rider_id and
                target in ["shopping", "at_counter", "out_for_delivery", "delivered"],

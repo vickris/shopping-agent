@@ -7,6 +7,23 @@ product for each item and review each store's selected subtotal in KES.
 Supported stores: **Carrefour, Quickmart, Naivas and Foodplus (Chandarana)**.
 Results depend on the store's availability and delivery-location confirmation.
 
+## Rider delivery
+
+The current customer flow is **compare → choose one supermarket → Place order →
+rider shops → delivery**. Customers review delivery details and receive a private
+tracking link. Available riders claim orders on private mobile-friendly boards;
+operations manages riders and assignments at `/operations`.
+
+Run `mix ecto.migrate` and configure `OPERATIONS_USER` and
+`OPERATIONS_PASSWORD` (at least 12 characters) to enable operations. Customer
+ordering does not open supermarket checkout. Payment arrangements and delivery
+fees remain pending; no funds are collected by the app.
+
+See [rider delivery setup, checkpoints and operational limits](docs/rider-delivery.md).
+The supermarket checkout walkthroughs below describe the earlier implementation;
+its runtime code remains available but its customer checkout controls have been
+replaced by order placement.
+
 ## See the app
 
 ![Live Carrefour search, product selection and calculated total](docs/images/live-carrefour-flow.gif)
