@@ -354,7 +354,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     view |> element("[phx-value-product-id='quick-milk']") |> render_click()
     view |> element("#quickmart-total button") |> render_click()
     assert has_element?(view, "#order-review", "Review your quickmart order")
-    assert has_element?(view, "#place-order-form textarea[name='order[address]']")
+    assert has_element?(view, "button[phx-click='sign-in-to-order']")
     refute has_element?(view, "#quickmart-cart-status")
   end
 

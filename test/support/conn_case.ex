@@ -31,6 +31,35 @@ defmodule DealAgentWeb.ConnCase do
     end
   end
 
+  def log_in_customer(conn, attrs \\ %{}) do
+    customer =
+      DealAgent.Repo.insert!(
+        struct(
+          DealAgent.Accounts.Customer,
+          Map.merge(
+            %{
+              phone:
+                "+2547" <>
+                  String.pad_leading(
+                    Integer.to_string(System.unique_integer([:positive])),
+                    8,
+                    "0"
+                  ),
+              name: "Test Customer"
+            },
+            attrs
+          )
+        )
+      )
+
+    token = DealAgent.Accounts.create_session(customer)
+
+    {Plug.Test.init_test_session(conn,
+       customer_token: token,
+       live_socket_id: DealAgent.Accounts.socket_id(token)
+     ), customer}
+  end
+
   setup tags do
     DealAgent.DataCase.setup_sandbox(tags)
     {:ok, conn: Phoenix.ConnTest.build_conn()}

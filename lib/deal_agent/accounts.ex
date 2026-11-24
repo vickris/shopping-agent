@@ -96,7 +96,7 @@ defmodule DealAgent.Accounts do
                  valid =
                    case c.provider do
                      "local" ->
-                       Application.get_env(:deal_agent, :allow_local_otp, false) and
+                       OTP.local_allowed?() and
                          is_binary(c.code_hash) and
                          Plug.Crypto.secure_compare(c.code_hash, code_hash(c.id, code))
 

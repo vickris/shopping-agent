@@ -36,11 +36,13 @@ defmodule DealAgentWeb.Router do
 
     live_session :customer, on_mount: [{DealAgentWeb.CustomerAuth, :default}] do
       live "/", ShopperLive
+      live "/resume-order/:draft", ShopperLive
       live "/orders/:token", OrderLive
     end
 
     live_session :signed_in_customer, on_mount: [{DealAgentWeb.CustomerAuth, :require}] do
       live "/account/orders", CustomerOrdersLive
+      live "/account/orders/:id", OrderLive
     end
 
     live "/rider/:token", RiderLive

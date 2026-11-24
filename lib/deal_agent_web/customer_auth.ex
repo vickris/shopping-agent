@@ -54,6 +54,7 @@ defmodule DealAgentWeb.CustomerAuth do
 
   def safe_return(path) when is_binary(path) do
     if path == "/" or path == "/account/orders" or
+         Regex.match?(~r|^/account/orders/[a-fA-F0-9-]{36}$|, path) or
          Regex.match?(~r{^/resume-order/[a-zA-Z0-9_.-]+$}, path),
        do: path,
        else: "/account/orders"

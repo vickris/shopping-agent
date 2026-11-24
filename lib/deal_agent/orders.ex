@@ -13,7 +13,64 @@ defmodule DealAgent.Orders do
   def list, do: Repo.all(from o in Order, order_by: [desc: o.inserted_at], limit: 100)
   def get(id), do: Repo.get(Order, id)
 
-  def place(plan, attrs) do
+  def list_for_customer(customer_id, page \\ 1) do
+    Repo.all(
+      from o in Order,
+        where: o.customer_id == ^customer_id,
+        order_by: [desc: o.inserted_at, desc: o.id],
+        limit: 20,
+        offset: ^((page - 1) * 20)
+    )
+  end
+
+  def get_for_customer(customer_id, id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> Repo.one(from o in Order, where: o.id == ^id and o.customer_id == ^customer_id)
+      _ -> nil
+    end
+  end
+
+  def save_draft(plan) do
+    json_plan = plan |> Jason.encode!() |> Jason.decode!()
+
+    draft =
+      Repo.insert!(%DealAgent.Orders.Draft{
+        plan: json_plan,
+        expires_at: DateTime.add(DealAgent.Accounts.now(), 1800)
+      })
+
+    Phoenix.Token.sign(DealAgentWeb.Endpoint, "order-draft", draft.id)
+  end
+
+  def load_draft(token) do
+    with {:ok, id} <-
+           Phoenix.Token.verify(DealAgentWeb.Endpoint, "order-draft", token, max_age: 1800),
+         %{} = draft <- Repo.get(DealAgent.Orders.Draft, id),
+         true <- DateTime.compare(draft.expires_at, DealAgent.Accounts.now()) == :gt do
+      p = draft.plan
+
+      {:ok,
+       %{
+         store: p["store"],
+         products:
+           Enum.map(p["products"], fn line ->
+             Map.new(~w(id name url query packs expected_price)a, &{&1, line[to_string(&1)]})
+           end),
+         selected_count: p["selected_count"],
+         skipped_count: p["skipped_count"],
+         estimated_total: p["estimated_total"]
+       }}
+    else
+      _ -> {:error, :expired_draft}
+    end
+  end
+
+  def place_for(%DealAgent.Accounts.Customer{} = customer, plan, attrs),
+    do: insert_order(plan, attrs, customer.id)
+
+  def place(plan, attrs), do: insert_order(plan, attrs, nil)
+
+  defp insert_order(plan, attrs, customer_id) do
     attrs =
       Map.merge(attrs, %{
         "store" => plan.store,
@@ -21,7 +78,9 @@ defmodule DealAgent.Orders do
         "estimated_total" => plan.estimated_total
       })
 
-    case Repo.insert(Order.changeset(%Order{}, attrs)) do
+    case Repo.insert(
+           Order.changeset(%Order{customer_id: customer_id, placed_items: attrs["items"]}, attrs)
+         ) do
       {:ok, order} ->
         {:ok, order}
 
@@ -30,7 +89,8 @@ defmodule DealAgent.Orders do
              changeset.errors[:request_key] |> elem(1) |> Keyword.get(:constraint) == :unique do
           case Repo.get_by(Order, request_key: attrs["request_key"]) do
             nil -> {:error, changeset}
-            order -> {:ok, order}
+            order when order.customer_id == customer_id -> {:ok, order}
+            _ -> {:error, changeset}
           end
         else
           {:error, changeset}

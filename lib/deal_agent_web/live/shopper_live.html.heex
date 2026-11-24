@@ -776,6 +776,7 @@
   </p>
   <p>Delivery fee and payment arrangement: pending confirmation. No payment is collected here.</p>
   <.form
+    :if={@current_customer}
     for={@order_form}
     id="place-order-form"
     phx-submit="place-order"
@@ -799,5 +800,13 @@
     />
     <.button phx-disable-with="Placing order…">Place order</.button>
   </.form>
+  <div :if={is_nil(@current_customer)} class="my-6 space-y-3">
+    <p>
+      Sign in to save this order to your account. Your selected basket will be kept while you sign in.
+    </p>
+    <button phx-click="sign-in-to-order" class="rounded bg-blue-800 p-3 text-white">
+      Sign in to place order
+    </button>
+  </div>
   <button phx-click="close-order" class="underline">Back to comparison</button>
 </section>

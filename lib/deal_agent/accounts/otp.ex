@@ -3,19 +3,27 @@ defmodule DealAgent.Accounts.OTP do
   def provider do
     cond do
       Application.get_env(:deal_agent, :otp_provider) == "local" and
-          Application.get_env(:deal_agent, :allow_local_otp, false) ->
+          local_allowed?() ->
         "local"
 
       configured?() ->
         "twilio"
 
-      Application.get_env(:deal_agent, :allow_local_otp, false) ->
+      local_allowed?() ->
         "local"
 
       true ->
         "unavailable"
     end
   end
+
+  def local_allowed?,
+    do:
+      Application.get_env(
+        :deal_agent,
+        :allow_local_otp,
+        Application.get_env(:deal_agent, :dev_routes, false)
+      )
 
   def configured?,
     do:
@@ -25,7 +33,7 @@ defmodule DealAgent.Accounts.OTP do
       )
 
   def start("local", phone, code) do
-    if Application.get_env(:deal_agent, :allow_local_otp, false) do
+    if local_allowed?() do
       import Swoosh.Email
 
       new()

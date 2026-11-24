@@ -5,6 +5,7 @@ defmodule DealAgentWeb.OrderFlowTest do
   test "customer reviews selected store and places an order without supermarket checkout", %{
     conn: conn
   } do
+    {conn, _customer} = log_in_customer(conn)
     {:ok, view, _} = live(conn, "/")
 
     view
@@ -29,7 +30,8 @@ defmodule DealAgentWeb.OrderFlowTest do
       )
       |> render_submit()
 
-    {:ok, tracking, _} = follow_redirect(result, conn)
+    {:error, {:redirect, %{to: path}}} = result
+    {:ok, tracking, _} = live(conn, path)
     assert has_element?(tracking, "#order-status", "Awaiting rider")
 
     assert [%{store: "carrefour", payment_status: "arrangement_pending"}] =

@@ -2,19 +2,48 @@ defmodule DealAgentWeb.OrderLive do
   use DealAgentWeb, :live_view
   alias DealAgent.Orders
 
+  def mount(%{"id" => id}, _, socket) do
+    case Orders.get_for_customer(socket.assigns.current_customer.id, id) do
+      nil ->
+        {:ok,
+         socket
+         |> put_flash(:error, "Order not found in your account.")
+         |> redirect(to: "/account/orders")}
+
+      order ->
+        mount_order(socket, order)
+    end
+  end
+
   def mount(%{"token" => token}, _, socket) do
     with {:ok, id} <-
            Phoenix.Token.verify(DealAgentWeb.Endpoint, "customer-order", token,
              max_age: 60 * 60 * 24 * 30
            ),
          %{} = order <- Orders.get(id) do
-      if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
-      {:ok, assign(socket, order: order)}
+      cond do
+        is_nil(order.customer_id) ->
+          mount_order(socket, order)
+
+        socket.assigns.current_customer && socket.assigns.current_customer.id == order.customer_id ->
+          {:ok, redirect(socket, to: "/account/orders/#{order.id}")}
+
+        true ->
+          {:ok,
+           socket
+           |> put_flash(:error, "Sign in to the account that placed this order.")
+           |> redirect(to: "/sign-in")}
+      end
     else
       _ ->
         {:ok,
          socket |> put_flash(:error, "Order link is invalid or expired.") |> redirect(to: "/")}
     end
+  end
+
+  defp mount_order(socket, order) do
+    if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
+    {:ok, assign(socket, order: order)}
   end
 
   def handle_info(:refresh, socket) do
@@ -51,8 +80,27 @@ defmodule DealAgentWeb.OrderLive do
   def render(assigns) do
     ~H"""
     <main class="mx-auto max-w-2xl p-6 space-y-5">
-      <h1 class="text-3xl font-bold">Your order</h1>
-      <p>Keep this private link to check your order. Anyone with the link can view it.</p>
+      <h1 class="text-3xl font-bold">Order {String.slice(@order.id, 0, 8)}</h1>
+      <p :if={is_nil(@order.customer_id)}>
+        Keep this private link to check your order. Anyone with the link can view it.
+      </p>
+      <p :if={@order.customer_id}>
+        Your order is saved in your account.
+        <a href="/account/orders" class="underline">View all orders</a>
+      </p>
+      <section id="original-order" class="rounded-xl border bg-white p-4 space-y-3">
+        <h2 class="text-xl font-semibold">What you ordered</h2>
+        <p>{Calendar.strftime(@order.inserted_at, "%d %b %Y, %H:%M UTC")}</p>
+        <ul>
+          <li :for={item <- @order.placed_items}>
+            {item["packs"]} × {item["name"]} — KES {item["expected_price"]} per pack · KES {line_total(
+              item
+            )}
+          </li>
+        </ul>
+        <p>Original grocery estimate: KES {money(@order.estimated_total)}</p>
+      </section>
+      <h2 class="text-xl font-semibold">Shopping and delivery progress</h2>
       <p id="order-status" class="text-xl font-semibold">{status_label(@order.status)}</p>
       <p :if={@order.status == "awaiting_rider"}>
         Your order is in the dispatch queue. An available rider can accept it.
@@ -90,7 +138,7 @@ defmodule DealAgentWeb.OrderLive do
           </button>
         </div>
       </div>
-      <p>Estimated groceries: KES {@order.estimated_total}</p>
+      <p>Estimated groceries: KES {money(@order.estimated_total)}</p>
       <p :if={@order.actual_total}>Counter total: KES {@order.actual_total}</p>
       <p :if={@order.status == "at_counter"}>
         Your rider is at the counter. Please arrange payment with the delivery team.
@@ -122,6 +170,14 @@ defmodule DealAgentWeb.OrderLive do
     </main>
     """
   end
+
+  def money(value), do: value |> Decimal.round(2) |> Decimal.to_string(:normal)
+
+  def line_total(%{"expected_price" => price, "packs" => packs})
+      when is_binary(price) and is_integer(packs),
+      do: price |> Decimal.new() |> Decimal.mult(packs) |> money()
+
+  def line_total(_), do: "pending"
 
   def status_label(status), do: status |> String.replace("_", " ") |> String.capitalize()
 end

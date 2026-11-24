@@ -47,7 +47,7 @@ defmodule DealAgentWeb.ShopperLive do
   ]
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     DealAgent.Delivery.Coordinates.protect_logs()
 
     {:ok,
@@ -95,8 +95,33 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:carrefour_selections, %{})
      |> assign(:carrefour_results, %{})
      |> assign_item_form()
-     |> assign_chat_form()}
+     |> assign_chat_form()
+     |> resume_draft(params)}
   end
+
+  defp resume_draft(socket, %{"draft" => token}) do
+    case DealAgent.Orders.load_draft(token) do
+      {:ok, plan} ->
+        assign(socket,
+          order_plan: plan,
+          order_form:
+            to_form(
+              %{
+                "customer_name" =>
+                  (socket.assigns.current_customer && socket.assigns.current_customer.name) || "",
+                "phone" =>
+                  (socket.assigns.current_customer && socket.assigns.current_customer.phone) || ""
+              },
+              as: :order
+            )
+        )
+
+      _ ->
+        put_flash(socket, :error, "Your saved basket has expired. Please compare products again.")
+    end
+  end
+
+  defp resume_draft(socket, _), do: socket
 
   # Old open tabs must enter the order review instead of starting supermarket checkout.
   def handle_event(event, params, socket) when event in ["shop-now"],
@@ -125,21 +150,38 @@ defmodule DealAgentWeb.ShopperLive do
 
   def handle_event("close-order", _, socket), do: {:noreply, assign(socket, :order_plan, nil)}
 
-  def handle_event("place-order", %{"order" => attrs}, socket) do
+  def handle_event("sign-in-to-order", _, socket) do
     if socket.assigns.order_plan do
+      draft = DealAgent.Orders.save_draft(socket.assigns.order_plan)
+
+      {:noreply,
+       redirect(socket,
+         to: "/sign-in?" <> URI.encode_query(%{return_to: "/resume-order/#{draft}"})
+       )}
+    else
+      {:noreply, put_flash(socket, :error, "Review your basket first.")}
+    end
+  end
+
+  def handle_event("place-order", %{"order" => attrs}, socket) do
+    if socket.assigns.order_plan && socket.assigns.current_customer do
       attrs = Map.put(attrs, "request_key", socket.assigns.order_request_key)
 
-      case DealAgent.Orders.place(socket.assigns.order_plan, attrs) do
+      case DealAgent.Orders.place_for(
+             socket.assigns.current_customer,
+             socket.assigns.order_plan,
+             attrs
+           ) do
         {:ok, order} ->
-          token = Phoenix.Token.sign(DealAgentWeb.Endpoint, "customer-order", order.id)
-          {:noreply, push_navigate(socket, to: "/orders/#{token}")}
+          {:noreply, redirect(socket, to: "/account/orders/#{order.id}")}
 
         {:error, changeset} ->
           {:noreply,
            assign(socket, :order_form, to_form(%{changeset | action: :insert}, as: :order))}
       end
     else
-      {:noreply, put_flash(socket, :error, "Review your basket before placing an order.")}
+      {:noreply,
+       put_flash(socket, :error, "Sign in and review your basket before placing an order.")}
     end
   end
 
