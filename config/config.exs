@@ -80,7 +80,13 @@ config :phoenix, :filter_parameters, [
   "customer_name",
   "phone",
   "address",
-  "instructions"
+  "instructions",
+  "login",
+  "code",
+  "state",
+  "customer_token",
+  "draft",
+  "verifier"
 ]
 
 # Import environment specific config. This must remain at the bottom

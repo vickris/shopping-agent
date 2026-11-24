@@ -5,6 +5,7 @@ defmodule DealAgentWeb.Router do
     plug :accepts, ["html"]
     plug :fetch_session
     plug :fetch_live_flash
+    plug DealAgentWeb.CustomerAuth
     plug :put_root_layout, html: {DealAgentWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
@@ -26,8 +27,22 @@ defmodule DealAgentWeb.Router do
   scope "/", DealAgentWeb do
     pipe_through :browser
 
-    live "/", ShopperLive
-    live "/orders/:token", OrderLive
+    get "/sign-in", CustomerSessionController, :new
+    post "/sign-in/phone", CustomerSessionController, :request_code
+    post "/sign-in/verify", CustomerSessionController, :verify
+    delete "/sign-out", CustomerSessionController, :delete
+    get "/auth/google", CustomerSessionController, :google
+    get "/auth/google/callback", CustomerSessionController, :callback
+
+    live_session :customer, on_mount: [{DealAgentWeb.CustomerAuth, :default}] do
+      live "/", ShopperLive
+      live "/orders/:token", OrderLive
+    end
+
+    live_session :signed_in_customer, on_mount: [{DealAgentWeb.CustomerAuth, :require}] do
+      live "/account/orders", CustomerOrdersLive
+    end
+
     live "/rider/:token", RiderLive
   end
 

@@ -18,6 +18,9 @@
   <a href="#comparison"><.icon name="hero-squares-2x2" class="h-4 w-4" /> Compare supermarkets</a>
   <a href="#shopping-list">Shopping list</a>
   <a href="#assistant-heading">Shopping assistant</a>
+  <a :if={assigns[:current_customer]} href="/account/orders">My orders</a>
+  <a :if={is_nil(assigns[:current_customer])} href="/sign-in">Sign in</a>
+  <.link :if={assigns[:current_customer]} href="/sign-out" method="delete">Sign out</.link>
   <span>Carrefour · Quickmart · Naivas · Foodplus</span>
 </nav>
 <main class="tool-main">

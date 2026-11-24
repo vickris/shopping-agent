@@ -8,6 +8,7 @@ defmodule DealAgentWeb.Endpoint do
     store: :cookie,
     key: "_deal_agent_key",
     signing_salt: "RIg3XRfT",
+    encryption_salt: "customer-session-v1",
     same_site: "Lax"
   ]
 

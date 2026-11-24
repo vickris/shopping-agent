@@ -1,0 +1,11 @@
+defmodule DealAgent.Accounts.Customer do
+  use Ecto.Schema
+  @primary_key {:id, :binary_id, autogenerate: true}
+  schema "customers" do
+    field :phone, :string
+    field :google_sub, :string
+    field :email, :string
+    field :name, :string
+    timestamps(type: :utc_datetime)
+  end
+end
