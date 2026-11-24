@@ -166,6 +166,9 @@ defmodule DealAgentWeb.OrderLive do
         Cancel order
       </button>
       <p>Delivery to: {@order.address}</p>
+      <a :if={@order.customer_id} href={"/account/orders/#{@order.id}/reorder"} class="underline">
+        Reorder original basket
+      </a>
       <a href="/" class="underline">Compare another basket</a>
     </main>
     """

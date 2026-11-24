@@ -19,3 +19,6 @@ config :logger, level: :info
 
 # Runtime production configuration, including reading
 # of environment variables, is done on config/runtime.exs.
+
+# Customer session cookies must travel over HTTPS in production.
+config :deal_agent, :secure_customer_cookies, true

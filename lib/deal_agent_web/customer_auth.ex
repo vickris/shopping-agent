@@ -14,8 +14,23 @@ defmodule DealAgentWeb.CustomerAuth do
       )
 
   def on_mount(:default, _params, session, socket) do
-    {:cont,
-     assign(socket, :current_customer, Accounts.customer_for_session(session["customer_token"]))}
+    token = session["customer_token"]
+    customer = Accounts.customer_for_session(token)
+    socket = assign(socket, :current_customer, customer)
+
+    socket =
+      if customer do
+        Phoenix.LiveView.attach_hook(socket, :customer_session, :handle_event, fn _, _, socket ->
+          case Accounts.customer_for_session(token) do
+            nil -> {:halt, Phoenix.LiveView.redirect(socket, to: "/sign-in")}
+            current -> {:cont, assign(socket, :current_customer, current)}
+          end
+        end)
+      else
+        socket
+      end
+
+    {:cont, socket}
   end
 
   def on_mount(:require, params, session, socket) do

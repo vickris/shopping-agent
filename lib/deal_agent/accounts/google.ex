@@ -20,10 +20,13 @@ defmodule DealAgent.Accounts.Google do
       })
   end
 
+  defp http, do: Req.new(Application.get_env(:deal_agent, :authentication_http_options, []))
+
   def exchange(code, verifier) do
     with true <- configured?(),
          {:ok, %{status: 200, body: %{"access_token" => access}}} <-
-           Req.post("https://oauth2.googleapis.com/token",
+           Req.post(http(),
+             url: "https://oauth2.googleapis.com/token",
              form: [
                code: code,
                client_id: System.get_env("GOOGLE_CLIENT_ID"),
@@ -37,7 +40,8 @@ defmodule DealAgent.Accounts.Google do
              receive_timeout: 10_000
            ),
          {:ok, %{status: 200, body: %{"sub" => _} = profile}} <-
-           Req.get("https://openidconnect.googleapis.com/v1/userinfo",
+           Req.get(http(),
+             url: "https://openidconnect.googleapis.com/v1/userinfo",
              auth: {:bearer, access},
              retry: false,
              redirect: false,

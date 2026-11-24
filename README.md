@@ -7,6 +7,16 @@ product for each item and review each store's selected subtotal in KES.
 Supported stores: **Carrefour, Quickmart, Naivas and Foodplus (Chandarana)**.
 Results depend on the store's availability and delivery-location confirmation.
 
+## Customer accounts
+
+Sign in using a phone verification code or Google, then keep your orders and
+amounts in **My orders**. Reorder an original basket with fresh supermarket prices
+and review it before placing a new order. Comparing products remains public.
+
+Development phone codes appear in `/dev/mailbox` without sending SMS. Production
+requires Twilio Verify credentials; Google requires an OAuth client ID and secret.
+See [customer sign-in, Google setup, order history and reorder validation](docs/customer-accounts.md).
+
 ## Rider delivery
 
 The current customer flow is **compare → choose one supermarket → Place order →

@@ -117,7 +117,7 @@ defmodule DealAgentWeb.DeliveryLocationTest do
       refute has_element?(view, "##{store}-delivery button[phx-value-action='confirm']")
     end
 
-    assert has_element?(view, "#location-message", "Select your products, then Shop now")
+    assert has_element?(view, "#location-message", "Select your products, then Place order")
     assert has_element?(view, "#quickmart-delivery", "Nearby Quickmart")
     refute render(view) =~ "36.936"
     refute render(view) =~ "-1.367"

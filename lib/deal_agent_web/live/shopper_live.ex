@@ -75,6 +75,7 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:remote_store, nil)
      |> assign(:shopping_list, ShoppingList.new())
      |> assign(:cart_jobs, %{})
+     |> assign(:reorder_source, nil)
      |> assign(:order_plan, nil)
      |> assign(:order_request_key, Ecto.UUID.generate())
      |> assign(:order_form, to_form(%{}, as: :order))
@@ -84,6 +85,7 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:location_message, nil)
      |> assign(:units, Item.units())
      |> assign(:messages, [])
+     |> assign(:manual_entry_enabled, false)
      |> assign(:agent_status, :idle)
      |> assign(:foodplus_selections, %{})
      |> assign(:foodplus_results, %{})
@@ -96,7 +98,53 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:carrefour_results, %{})
      |> assign_item_form()
      |> assign_chat_form()
-     |> resume_draft(params)}
+     |> resume_draft(params)
+     |> load_reorder(params)}
+  end
+
+  defp load_reorder(socket, %{"reorder_id" => id}) do
+    customer = socket.assigns.current_customer
+    order = customer && DealAgent.Orders.get_for_customer(customer.id, id)
+
+    if order && order.placed_items != [] do
+      store = Enum.find(@stores, &(&1.id == order.store))
+
+      items =
+        Enum.map(order.placed_items, fn line ->
+          Item.new(line["query"] || line["name"], quantity: line["packs"], unit: :each)
+        end)
+
+      socket
+      |> assign(
+        stores: [store],
+        shopping_list: %ShoppingList{items: items},
+        reorder_source: order
+      )
+      |> search_all_items()
+    else
+      socket
+      |> put_flash(:error, "That order cannot be reordered from this account.")
+      |> redirect(to: "/account/orders")
+    end
+  end
+
+  defp load_reorder(socket, _), do: socket
+
+  defp order_defaults(socket) do
+    source = socket.assigns.reorder_source
+    customer = socket.assigns.current_customer
+
+    %{
+      "customer_name" => (source && source.customer_name) || (customer && customer.name) || "",
+      "phone" => (source && source.phone) || (customer && customer.phone) || "",
+      "address" => (source && source.address) || "",
+      "instructions" => (source && source.instructions) || ""
+    }
+  end
+
+  defp draft_request_key(token) do
+    {:ok, id} = Phoenix.Token.verify(DealAgentWeb.Endpoint, "order-draft", token, max_age: 1800)
+    id
   end
 
   defp resume_draft(socket, %{"draft" => token}) do
@@ -104,6 +152,7 @@ defmodule DealAgentWeb.ShopperLive do
       {:ok, plan} ->
         assign(socket,
           order_plan: plan,
+          order_request_key: draft_request_key(token),
           order_form:
             to_form(
               %{
@@ -139,7 +188,7 @@ defmodule DealAgentWeb.ShopperLive do
        assign(socket,
          order_plan: plan,
          order_request_key: Ecto.UUID.generate(),
-         order_form: to_form(%{}, as: :order)
+         order_form: to_form(order_defaults(socket), as: :order)
        )}
     else
       _ ->
@@ -658,6 +707,26 @@ defmodule DealAgentWeb.ShopperLive do
     end
   end
 
+  def handle_event("manual-add-item", %{"store" => id} = params, socket) do
+    if Enum.any?(@stores, &(&1.id == id)) do
+      case comparison_scope(socket, %{supermarkets: [id], action: :compare}) do
+        {:ok, scoped, changed} ->
+          {:noreply, updated} = handle_event("add-item", params, scoped)
+
+          {:noreply,
+           if(changed and socket.assigns.shopping_list.items != [],
+             do: search_all_items(updated),
+             else: updated
+           )}
+
+        _ ->
+          {:noreply, put_flash(socket, :error, "Choose a supermarket and try again.")}
+      end
+    else
+      {:noreply, put_flash(socket, :error, "Choose a supported supermarket.")}
+    end
+  end
+
   @impl true
   def handle_event(
         "add-item",
@@ -816,6 +885,7 @@ defmodule DealAgentWeb.ShopperLive do
     {:noreply,
      socket
      |> append_assistant_message(agent_error_message(reason))
+     |> assign(:manual_entry_enabled, true)
      |> assign(:agent_status, :idle)}
   end
 
@@ -1256,7 +1326,7 @@ defmodule DealAgentWeb.ShopperLive do
 
           length(profiles) == length(socket.assigns.stores) and
               Enum.all?(profiles, &(&1.status == "confirmed")) ->
-            "Nearby stores are ready. Select your products, then Shop now."
+            "Nearby stores are ready. Select your products, then Place order."
 
           true ->
             "Some stores could not confirm delivery near you. You can still compare their general catalogue prices; check delivery and final prices on the store website."

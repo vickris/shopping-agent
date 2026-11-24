@@ -1,4 +1,25 @@
 <div class="deal-workspace">
+  <section
+    :if={@reorder_source}
+    id="reorder-notice"
+    class="rounded-xl border bg-blue-50 p-5 space-y-3"
+  >
+    <h2 class="text-xl font-semibold">
+      Reorder your {String.capitalize(@reorder_source.store)} basket
+    </h2>
+    <p>
+      We’re searching current prices and availability. Select the products you want below, then review and place a new order.
+    </p>
+    <p>Previously ordered:</p>
+    <ul>
+      <li :for={line <- @reorder_source.placed_items}>{line["packs"]} × {line["name"]}</li>
+    </ul>
+    <p>
+      Previous grocery estimate: KES {DealAgentWeb.OrderLive.money(
+        @reorder_source.estimated_total
+      )}. This is a historical amount; the new basket uses current product prices.
+    </p>
+  </section>
   <section class="workspace-intro">
     <p class="eyebrow">SMARTER EVERYDAY SHOPPING</p>
     <h1 class="text-3xl font-bold">Shopping made easier.</h1>
@@ -266,6 +287,48 @@
           Looking at your request...
         </div>
       </div>
+
+      <section
+        :if={@manual_entry_enabled}
+        id="manual-entry"
+        class="m-4 rounded border bg-white p-4 space-y-3"
+      >
+        <h3 class="font-semibold">Add an item without the assistant</h3>
+        <.form
+          for={@item_form}
+          phx-submit="manual-add-item"
+          id="manual-item-form"
+          class="space-y-3"
+        >
+          <.input
+            field={@item_form[:item_name]}
+            label="Product to search"
+            required
+            maxlength="200"
+          />
+          <.input
+            field={@item_form[:quantity]}
+            label="Quantity"
+            type="number"
+            min="0.01"
+            step="0.01"
+            required
+          />
+          <.input
+            field={@item_form[:unit]}
+            label="Unit"
+            type="select"
+            options={Enum.map(@units, fn {label, unit} -> {label, Atom.to_string(unit)} end)}
+          />
+          <label>
+            Supermarket<select name="store" class="block rounded border"><option
+                :for={store <- @stores}
+                value={store.id}
+              >{store.label}</option></select>
+          </label>
+          <.button>Search products</.button>
+        </.form>
+      </section>
 
       <.form
         for={@chat_form}

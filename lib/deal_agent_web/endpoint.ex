@@ -9,7 +9,8 @@ defmodule DealAgentWeb.Endpoint do
     key: "_deal_agent_key",
     signing_salt: "RIg3XRfT",
     encryption_salt: "customer-session-v1",
-    same_site: "Lax"
+    same_site: "Lax",
+    secure: Application.compile_env(:deal_agent, :secure_customer_cookies, false)
   ]
 
   socket "/live", Phoenix.LiveView.Socket,

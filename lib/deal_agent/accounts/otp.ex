@@ -63,7 +63,9 @@ defmodule DealAgent.Accounts.OTP do
     with true <- configured?(),
          {:ok, %{status: status, body: %{"status" => ^expected}}} when status in 200..299 <-
            Req.post(
-             "https://verify.twilio.com/v2/Services/#{System.get_env("TWILIO_VERIFY_SERVICE_SID")}/#{path}",
+             Req.new(Application.get_env(:deal_agent, :authentication_http_options, [])),
+             url:
+               "https://verify.twilio.com/v2/Services/#{System.get_env("TWILIO_VERIFY_SERVICE_SID")}/#{path}",
              auth:
                {:basic,
                 "#{System.get_env("TWILIO_ACCOUNT_SID")}:#{System.get_env("TWILIO_AUTH_TOKEN")}"},

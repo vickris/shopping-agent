@@ -57,6 +57,9 @@ defmodule DealAgentWeb.CustomerOrdersLive do
             else: "awaiting approval"}
         </p>
         <p class="text-sm text-gray-600">Delivery fee and payment arrangement pending.</p>
+        <a href={"/account/orders/#{order.id}/reorder"} class="underline font-semibold">
+          Reorder original basket
+        </a>
         <a href={"/account/orders/#{order.id}"} class="underline font-semibold">
           View items, amounts and progress
         </a>

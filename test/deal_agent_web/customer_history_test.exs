@@ -74,5 +74,24 @@ defmodule DealAgentWeb.CustomerHistoryTest do
     assert has_element?(details, "#original-order", "2 × Milk")
     assert [order] = Orders.list_for_customer(customer.id)
     assert Decimal.equal?(order.estimated_total, 200)
+    # Returning to the same saved basket must not duplicate an already placed order.
+    {:ok, resumed, _} = live(signed_conn, "/resume-order/#{token}")
+
+    resumed
+    |> form("#place-order-form",
+      order: %{customer_name: "Customer", phone: "0712345678", address: "Local test address"}
+    )
+    |> render_submit()
+
+    assert length(Orders.list_for_customer(customer.id)) == 1
+  end
+
+  test "an already-open order cannot be changed using a revoked session", %{conn: conn} do
+    {conn, customer} = log_in_customer(conn)
+    {:ok, order} = Orders.place_for(customer, plan(), attrs())
+    {:ok, view, _} = live(conn, "/account/orders/#{order.id}")
+    DealAgent.Accounts.delete_session(get_session(conn, :customer_token))
+    assert {:error, {:redirect, %{to: "/sign-in"}}} = render_click(view, "cancel", %{})
+    assert Orders.get(order.id).status == "awaiting_rider"
   end
 end

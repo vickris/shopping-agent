@@ -15,7 +15,7 @@ name, phone, delivery address and optional instructions, then confirm. No
 supermarket cart or supermarket payment is opened. Foodplus selections can also
 be ordered for rider collection.
 
-The private tracking URL is the customer's access credential. Keep it private;
+For earlier guest orders, the private tracking URL is the customer's access credential. New customer orders require sign-in and appear in My orders. See [customer accounts](customer-accounts.md). Keep guest links private;
 it expires after 30 days. It shows the rider, status, item change requests,
 counter total and address. It refreshes every five seconds. Customers can cancel
 before shopping starts; later cancellation requires operations.
