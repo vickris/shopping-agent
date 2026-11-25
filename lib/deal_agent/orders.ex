@@ -78,9 +78,31 @@ defmodule DealAgent.Orders do
         "estimated_total" => plan.estimated_total
       })
 
-    case Repo.insert(
-           Order.changeset(%Order{customer_id: customer_id, placed_items: attrs["items"]}, attrs)
-         ) do
+    changeset =
+      Order.changeset(%Order{customer_id: customer_id, placed_items: attrs["items"]}, attrs)
+
+    changeset =
+      case attrs["branch_id"] do
+        value when value in [nil, ""] ->
+          changeset
+
+        id ->
+          with {:ok, uuid} <- Ecto.UUID.cast(id),
+               %{} = branch <- Repo.get_by(DealAgent.Dispatch.Branch, id: uuid, store: plan.store) do
+            changeset
+            |> Ecto.Changeset.put_change(:branch_id, branch.id)
+            |> Ecto.Changeset.foreign_key_constraint(:branch_id)
+          else
+            _ ->
+              Ecto.Changeset.add_error(
+                changeset,
+                :branch_id,
+                "choose a branch for this supermarket"
+              )
+          end
+      end
+
+    case Repo.insert(changeset) do
       {:ok, order} ->
         {:ok, order}
 

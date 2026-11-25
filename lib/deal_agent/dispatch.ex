@@ -26,7 +26,9 @@ defmodule DealAgent.Dispatch do
   def jobs(rider) do
     Repo.all(
       from o in Order,
-        where: o.rider_id == ^rider.id or (o.status == "awaiting_rider" and ^rider.available),
+        where:
+          o.rider_id == ^rider.id or
+            (o.status == "awaiting_rider" and is_nil(o.branch_id) and ^rider.available),
         order_by: o.inserted_at,
         limit: 100
     )
@@ -34,6 +36,14 @@ defmodule DealAgent.Dispatch do
 
   def accept(id, rider_id) do
     Repo.transaction(fn ->
+      Ecto.Adapters.SQL.query!(Repo, "SELECT pg_advisory_xact_lock(73419025)", [], log: false)
+      order = Orders.lock(id)
+
+      if order.branch_id do
+        pending = DealAgent.Dispatch.Matching.pending(rider_id)
+        unless Enum.any?(pending, &(&1.order_id == id)), do: Repo.rollback(:offer_required)
+      end
+
       rider =
         with {:ok, uuid} <- Ecto.UUID.cast(rider_id),
              %Rider{} = rider <-
@@ -50,8 +60,18 @@ defmodule DealAgent.Dispatch do
          do: Repo.rollback(:rider_unavailable)
 
       case Orders.transition(id, "assigned", %{"rider" => rider.name}) do
-        {:ok, order} -> order |> Ecto.Changeset.change(rider_id: rider.id) |> Repo.update!()
-        {:error, reason} -> Repo.rollback(reason)
+        {:ok, order} ->
+          Repo.update_all(
+            from(o in DealAgent.Dispatch.Offer,
+              where: o.order_id == ^id and o.status == "pending"
+            ),
+            set: [status: "accepted"]
+          )
+
+          order |> Ecto.Changeset.change(rider_id: rider.id) |> Repo.update!()
+
+        {:error, reason} ->
+          Repo.rollback(reason)
       end
     end)
   end

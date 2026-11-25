@@ -22,6 +22,10 @@ defmodule DealAgentWeb.Router do
   scope "/", DealAgentWeb do
     pipe_through :api
     get "/health", HealthController, :show
+    post "/api/rider/location", RiderAPIController, :location
+    post "/api/rider/availability", RiderAPIController, :availability
+    get "/api/rider/offers", RiderAPIController, :offers
+    post "/api/rider/offers/:id", RiderAPIController, :reply
   end
 
   scope "/", DealAgentWeb do

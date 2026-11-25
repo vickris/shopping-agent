@@ -55,3 +55,5 @@ config :deal_agent, :foodplus_search_options, client: DealAgent.Supermarkets.Foo
 # Local OTP messages use the development mailbox/test mail adapter, never SMS.
 config :deal_agent, :allow_local_otp, true
 config :deal_agent, :otp_provider, "local"
+
+config :deal_agent, :dispatch_worker_enabled, false

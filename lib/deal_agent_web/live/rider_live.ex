@@ -15,13 +15,21 @@ defmodule DealAgentWeb.RiderLive do
 
   defp load(socket) do
     rider = Dispatch.by_token(socket.assigns.rider.token)
-    assign(socket, rider: rider, jobs: Dispatch.jobs(rider))
+
+    assign(socket,
+      rider: rider,
+      jobs: Dispatch.jobs(rider),
+      offers: DealAgent.Dispatch.Matching.pending(rider.id)
+    )
   end
 
   def handle_info(:refresh, socket) do
     Process.send_after(self(), :refresh, 5000)
     {:noreply, load(socket)}
   end
+
+  def handle_event("offer", %{"offer_id" => id, "action" => action}, socket),
+    do: result(DealAgent.Dispatch.Matching.respond(id, socket.assigns.rider.id, action), socket)
 
   def handle_event("availability", _, socket) do
     Dispatch.availability(socket.assigns.rider, not socket.assigns.rider.available)
@@ -60,6 +68,21 @@ defmodule DealAgentWeb.RiderLive do
   def render(assigns) do
     ~H"""
     <main class="mx-auto max-w-2xl p-5 space-y-6">
+      <section :for={offer <- @offers} class="rounded border p-4">
+        <h2>New shopping offer</h2>
+        <p>
+          Pickup: {DealAgent.Dispatch.Matching.pickup(offer).store} · {DealAgent.Dispatch.Matching.pickup(
+            offer
+          ).name}
+        </p>
+        <p>Respond before {offer.expires_at}. Customer details appear after acceptance.</p>
+        <button phx-click="offer" phx-value-offer_id={offer.id} phx-value-action="accept">
+          Accept shopping offer
+        </button>
+        <button phx-click="offer" phx-value-offer_id={offer.id} phx-value-action="decline">
+          Decline
+        </button>
+      </section>
       <h1 class="text-2xl font-bold">{@rider.name}’s rider board</h1>
       <button
         id="rider-availability"

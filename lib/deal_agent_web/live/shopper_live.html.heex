@@ -845,6 +845,17 @@
     phx-submit="place-order"
     class="my-6 max-w-lg space-y-4"
   >
+    <.input
+      :if={DealAgent.Dispatch.Matching.branches(@order_plan.store) != []}
+      field={@order_form[:branch_id]}
+      label="Pickup branch"
+      type="select"
+      prompt="Choose pickup branch"
+      options={
+        Enum.map(DealAgent.Dispatch.Matching.branches(@order_plan.store), &{&1.name, &1.id})
+      }
+      required
+    />
     <.input field={@order_form[:customer_name]} label="Your name" required maxlength="120" />
     <.input field={@order_form[:phone]} label="Phone number" type="tel" required maxlength="30" />
     <.input

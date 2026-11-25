@@ -17,6 +17,7 @@ defmodule DealAgent.Application do
         {DealAgent.Delivery.Sessions, []},
         DealAgentWeb.Telemetry,
         DealAgent.Repo,
+        DealAgent.Dispatch.Worker,
         {DNSCluster, query: Application.get_env(:deal_agent, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: DealAgent.PubSub},
         # Start the Finch HTTP client for sending emails

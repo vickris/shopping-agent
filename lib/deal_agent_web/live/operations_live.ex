@@ -24,6 +24,16 @@ defmodule DealAgentWeb.OperationsLive do
     {:noreply, load(socket)}
   end
 
+  def handle_event("create-branch", attrs, socket),
+    do: result(DealAgent.Dispatch.Matching.create_branch(attrs), socket)
+
+  def handle_event("dispatch", %{"order_id" => id, "branch_id" => branch}, socket) do
+    case DealAgent.Dispatch.Matching.set_branch(id, branch) do
+      {:ok, _} -> result(DealAgent.Dispatch.Matching.offer_next(id), socket)
+      error -> result(error, socket)
+    end
+  end
+
   def handle_event("create-rider", %{"rider" => attrs}, socket) do
     case Dispatch.create_rider(attrs) do
       {:ok, _} ->
@@ -62,6 +72,32 @@ defmodule DealAgentWeb.OperationsLive do
       <p>
         Orders appear on available riders’ private boards immediately. Riders accept one active order at a time. This board refreshes every five seconds.
       </p>
+      <form phx-submit="create-branch" class="rounded border p-4 space-y-3">
+        <h2>Add pickup branch</h2>
+        <select name="store">
+          <option :for={store <- ~w(carrefour quickmart naivas foodplus)}>{store}</option>
+        </select>
+        <input name="name" placeholder="Branch name" required />
+        <input
+          name="latitude"
+          type="number"
+          step="any"
+          min="-90"
+          max="90"
+          placeholder="Latitude"
+          required
+        />
+        <input
+          name="longitude"
+          type="number"
+          step="any"
+          min="-180"
+          max="180"
+          placeholder="Longitude"
+          required
+        />
+        <.button>Add branch</.button>
+      </form>
       <section class="rounded border p-4 space-y-3">
         <h2 class="text-xl font-semibold">Your riders</h2>
         <.form for={@rider_form} id="create-rider" phx-submit="create-rider">
@@ -81,6 +117,19 @@ defmodule DealAgentWeb.OperationsLive do
         id={"ops-order-#{order.id}"}
         class="rounded border p-4 space-y-3"
       >
+        <form :if={order.status == "awaiting_rider"} phx-submit="dispatch">
+          <input type="hidden" name="order_id" value={order.id} />
+          <select name="branch_id" required aria-label="Pickup branch">
+            <option value="">Choose pickup branch</option>
+            <option
+              :for={branch <- DealAgent.Dispatch.Matching.branches(order.store)}
+              value={branch.id}
+            >
+              {branch.name}
+            </option>
+          </select>
+          <.button>Find nearby rider</.button>
+        </form>
         <h2 class="font-semibold">
           {order.store} · {DealAgentWeb.OrderLive.status_label(order.status)}
         </h2>
