@@ -2,22 +2,47 @@ defmodule DealAgentWeb.RiderLive do
   use DealAgentWeb, :live_view
   alias DealAgent.Dispatch
 
+  def mount(%{} = params, session, socket) when not is_map_key(params, "token") do
+    case DealAgent.Accounts.Roles.rider_for(socket.assigns.current_customer) do
+      nil -> {:ok, redirect(socket, to: "/rider/register")}
+      rider -> mount(%{"token" => rider.token}, session, socket)
+    end
+  end
+
   def mount(%{"token" => token}, _, socket) do
     case Dispatch.by_token(token) do
       nil ->
         {:ok, socket |> put_flash(:error, "Rider link is invalid.") |> redirect(to: "/")}
 
       rider ->
-        if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
+        current = socket.assigns[:current_customer]
 
-        {:ok,
-         socket
-         |> assign(:rider, rider)
-         |> assign(
-           :location_form,
-           to_form(%{"latitude" => rider.latitude, "longitude" => rider.longitude}, as: :location)
-         )
-         |> load()}
+        if rider.customer_id &&
+             (is_nil(current) or
+                (current.id != rider.customer_id and
+                   not DealAgent.Accounts.Roles.has?(current, "admin"))) do
+          {:ok, redirect(socket, to: "/sign-in?return_to=/rider/dashboard")}
+        else
+          socket =
+            Phoenix.LiveView.attach_hook(socket, :rider_access, :handle_event, fn _, _, socket ->
+              if Dispatch.by_token(token),
+                do: {:cont, socket},
+                else: {:halt, redirect(socket, to: "/rider/register")}
+            end)
+
+          if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
+
+          {:ok,
+           socket
+           |> assign(:rider, rider)
+           |> assign(
+             :location_form,
+             to_form(%{"latitude" => rider.latitude, "longitude" => rider.longitude},
+               as: :location
+             )
+           )
+           |> load()}
+        end
     end
   end
 
@@ -33,7 +58,10 @@ defmodule DealAgentWeb.RiderLive do
 
   def handle_info(:refresh, socket) do
     Process.send_after(self(), :refresh, 5000)
-    {:noreply, load(socket)}
+
+    if Dispatch.by_token(socket.assigns.rider.token),
+      do: {:noreply, load(socket)},
+      else: {:noreply, redirect(socket, to: "/rider/register")}
   end
 
   def handle_event("update-location", %{"location" => attrs}, socket) do

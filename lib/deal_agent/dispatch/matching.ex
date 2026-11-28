@@ -77,6 +77,7 @@ defmodule DealAgent.Dispatch.Matching do
 
     rider =
       candidates
+      |> Enum.filter(&DealAgent.Dispatch.eligible_account?/1)
       |> Enum.reject(&(&1.id in (attempted ++ reserved ++ busy)))
       |> Enum.map(&{distance(branch.latitude, branch.longitude, &1.latitude, &1.longitude), &1})
       |> Enum.filter(fn {km, _} -> km <= 5 end)

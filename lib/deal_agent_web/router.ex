@@ -50,7 +50,18 @@ defmodule DealAgentWeb.Router do
       live "/account/orders/:reorder_id/reorder", ShopperLive
     end
 
-    live "/rider/:token", RiderLive
+    live_session :rider_registration, on_mount: [{DealAgentWeb.CustomerAuth, :require}] do
+      live "/rider/register", RiderRegistrationLive
+      live "/rider/dashboard", RiderLive
+    end
+
+    live_session :admin_users, on_mount: [{DealAgentWeb.CustomerAuth, :admin}] do
+      live "/admin/users", RolesLive
+    end
+
+    live_session :rider_links, on_mount: [{DealAgentWeb.CustomerAuth, :default}] do
+      live "/rider/:token", RiderLive
+    end
   end
 
   scope "/operations", DealAgentWeb do

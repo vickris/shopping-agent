@@ -3,13 +3,40 @@ defmodule DealAgentWeb.OperationsLive do
   alias DealAgent.{Orders, Dispatch}
 
   def mount(_, session, socket) do
-    if session["operations_authorized"] do
+    auth = Map.take(session, ["operations_account_id", "customer_token", "operations_authorized"])
+
+    if authorized?(auth) do
       if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
+
+      socket =
+        socket
+        |> assign(:operations_auth, auth)
+        |> Phoenix.LiveView.attach_hook(:operations_role, :handle_event, fn _, _, socket ->
+          if authorized?(socket.assigns.operations_auth),
+            do: {:cont, socket},
+            else: {:halt, redirect(socket, to: "/sign-in")}
+        end)
+
       {:ok, load(socket)}
     else
       {:ok, redirect(socket, to: "/")}
     end
   end
+
+  defp authorized?(%{"operations_authorized" => true} = session) do
+    case session["operations_account_id"] do
+      nil ->
+        not DealAgent.Accounts.Roles.admin_exists?()
+
+      id ->
+        current = DealAgent.Accounts.customer_for_session(session["customer_token"])
+
+        not is_nil(current) and current.id == id and
+          DealAgent.Accounts.Roles.fresh_admin?(current)
+    end
+  end
+
+  defp authorized?(_), do: false
 
   defp load(socket),
     do:
@@ -21,7 +48,10 @@ defmodule DealAgentWeb.OperationsLive do
 
   def handle_info(:refresh, socket) do
     Process.send_after(self(), :refresh, 5000)
-    {:noreply, load(socket)}
+
+    if authorized?(socket.assigns.operations_auth),
+      do: {:noreply, load(socket)},
+      else: {:noreply, redirect(socket, to: "/sign-in")}
   end
 
   def handle_event("create-branch", attrs, socket),

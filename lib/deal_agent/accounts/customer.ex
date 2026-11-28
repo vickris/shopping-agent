@@ -2,6 +2,8 @@ defmodule DealAgent.Accounts.Customer do
   use Ecto.Schema
   @primary_key {:id, :binary_id, autogenerate: true}
   schema "customers" do
+    field :roles, {:array, :string}, default: ["customer"]
+    field :rider_status, :string, default: "not_applied"
     field :phone, :string
     field :google_sub, :string
     field :email, :string

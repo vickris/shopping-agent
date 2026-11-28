@@ -43,6 +43,27 @@ defmodule DealAgentWeb.CustomerAuth do
     end
   end
 
+  def on_mount(:admin, params, session, socket) do
+    case on_mount(:require, params, session, socket) do
+      {:cont, socket} ->
+        if DealAgent.Accounts.Roles.fresh_admin?(socket.assigns.current_customer) do
+          socket =
+            Phoenix.LiveView.attach_hook(socket, :admin_role, :handle_event, fn _, _, socket ->
+              if DealAgent.Accounts.Roles.fresh_admin?(socket.assigns.current_customer),
+                do: {:cont, socket},
+                else: {:halt, Phoenix.LiveView.redirect(socket, to: "/account/orders")}
+            end)
+
+          {:cont, socket}
+        else
+          {:halt, Phoenix.LiveView.redirect(socket, to: "/account/orders")}
+        end
+
+      other ->
+        other
+    end
+  end
+
   def log_in(conn, customer, return_to) do
     revoke(conn)
     token = Accounts.create_session(customer)
@@ -69,6 +90,7 @@ defmodule DealAgentWeb.CustomerAuth do
 
   def safe_return(path) when is_binary(path) do
     if path == "/" or path == "/account/orders" or
+         path in ["/rider/register", "/rider/dashboard", "/admin/users", "/operations"] or
          Regex.match?(~r|^/account/orders/[a-fA-F0-9-]{36}$|, path) or
          Regex.match?(~r{^/resume-order/[a-zA-Z0-9_.-]+$}, path),
        do: path,

@@ -5,6 +5,7 @@ defmodule DealAgent.Orders.Rider do
     field :latitude, :float
     field :longitude, :float
     field :location_updated_at, :utc_datetime
+    field :customer_id, Ecto.UUID
     field :name, :string
     field :token, Ecto.UUID, autogenerate: true
     field :available, :boolean, default: false

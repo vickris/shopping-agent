@@ -21,6 +21,15 @@ defmodule DealAgentWeb.CustomerOrdersLive do
     ~H"""
     <section class="mx-auto max-w-3xl p-6 space-y-5">
       <h1 class="text-3xl font-bold">My orders</h1>
+      <p>Account ID: {@current_customer.id} · Roles: {Enum.join(@current_customer.roles, ", ")}</p>
+      <a href="/rider/register" class="underline">Become a rider / application status</a>
+      <a
+        :if={DealAgent.Accounts.Roles.has?(@current_customer, "admin")}
+        href="/admin/users"
+        class="underline"
+      >
+        Manage users and riders
+      </a>
       <p>Signed in as {@current_customer.phone || @current_customer.email}.</p>
       <div class="flex flex-wrap gap-4">
         <a href="/" class="underline">Compare groceries</a>

@@ -15,13 +15,38 @@ defmodule DealAgent.Dispatch do
 
   def by_token(token) do
     case Ecto.UUID.cast(token) do
-      {:ok, token} -> Repo.get_by(Rider, token: token)
-      _ -> nil
+      {:ok, token} ->
+        case Repo.get_by(Rider, token: token) do
+          %Rider{customer_id: nil} = rider ->
+            rider
+
+          %Rider{customer_id: id} = rider ->
+            user = Repo.get(DealAgent.Accounts.Customer, id)
+
+            if DealAgent.Accounts.Roles.has?(user, "rider") and user.rider_status == "approved",
+              do: rider
+
+          _ ->
+            nil
+        end
+
+      _ ->
+        nil
     end
   end
 
-  def availability(rider, available),
-    do: rider |> Ecto.Changeset.change(available: available) |> Repo.update()
+  def eligible_account?(%Rider{customer_id: nil}), do: true
+
+  def eligible_account?(%Rider{customer_id: id}) do
+    user = Repo.get(DealAgent.Accounts.Customer, id)
+    DealAgent.Accounts.Roles.has?(user, "rider") and user.rider_status == "approved"
+  end
+
+  def availability(rider, available) do
+    if eligible_account?(rider),
+      do: rider |> Ecto.Changeset.change(available: available) |> Repo.update(),
+      else: {:error, :forbidden}
+  end
 
   def jobs(rider) do
     Repo.all(
@@ -52,7 +77,7 @@ defmodule DealAgent.Dispatch do
 
       unless is_struct(rider, Rider), do: Repo.rollback(:rider_unavailable)
 
-      if not rider.available or
+      if not eligible_account?(rider) or not rider.available or
            Repo.exists?(
              from o in Order,
                where: o.rider_id == ^rider.id and o.status not in ["delivered", "cancelled"]
