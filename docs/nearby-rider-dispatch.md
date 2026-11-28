@@ -48,3 +48,32 @@ Store and rider location fixtures in automated tests are synthetic. Tests cover
 nearest-rider selection, stale and distant exclusions, expiry and reassignment,
 wrong-rider responses, duplicate acceptance and authenticated location updates.
 There is no simulator or location permission prompt yet. Payments are unchanged.
+
+## Try an on-screen offer locally
+
+Public rider self-registration is not available yet. An operator creates riders
+at `/operations`. Set `OPERATIONS_USER` and `OPERATIONS_PASSWORD` (at least twelve
+characters) in the terminal launching Phoenix, then restart the server if that
+page returns 503. Do not put the password in source control.
+
+1. Add a pickup branch with verified coordinates. For a synthetic local test
+   only, use a clearly named test branch at latitude `-1.3`, longitude `36.8`.
+2. Add a test rider and open their **Private rider board** in another tab.
+3. In **Your dispatch location**, enter `-1.301`, `36.8` for the synthetic test
+   branch (about 110 metres away). Select **Update dispatch location**, then
+   **Go available**. Manual positions expire for matching after two minutes.
+4. Place a local test shopping order selecting that pickup branch, or choose it
+   for an awaiting order in operations and select **Find nearby rider**.
+5. Keep the rider tab open. Within approximately ten seconds (dispatcher and
+   board refresh intervals combined), a highlighted **New shopping offer**
+   should appear with the branch and remaining response time. Accept within
+   thirty seconds to reserve the job; customer details appear after acceptance.
+
+For an outside-radius comparison, create a second available test rider at
+`-1.36`, `36.8` (about 6.7 km from the synthetic branch). That rider should not
+receive the branch's offer. Never use synthetic coordinates for real dispatch.
+Cancel local test orders afterward; no supermarket purchase is needed.
+
+This is an on-screen web offer, not a sound, SMS, or background iPhone push.
+The web form does not read device GPS automatically. Public rider signup,
+automatic phone location updates and push notifications remain future work.

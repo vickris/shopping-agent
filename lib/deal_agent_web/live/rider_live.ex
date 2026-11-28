@@ -9,7 +9,15 @@ defmodule DealAgentWeb.RiderLive do
 
       rider ->
         if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
-        {:ok, socket |> assign(:rider, rider) |> load()}
+
+        {:ok,
+         socket
+         |> assign(:rider, rider)
+         |> assign(
+           :location_form,
+           to_form(%{"latitude" => rider.latitude, "longitude" => rider.longitude}, as: :location)
+         )
+         |> load()}
     end
   end
 
@@ -26,6 +34,19 @@ defmodule DealAgentWeb.RiderLive do
   def handle_info(:refresh, socket) do
     Process.send_after(self(), :refresh, 5000)
     {:noreply, load(socket)}
+  end
+
+  def handle_event("update-location", %{"location" => attrs}, socket) do
+    case DealAgent.Dispatch.Matching.location(socket.assigns.rider, attrs) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> load()
+         |> put_flash(:info, "Location updated. Go available to receive nearby shopping offers.")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Enter valid latitude and longitude.")}
+    end
   end
 
   def handle_event("offer", %{"offer_id" => id, "action" => action}, socket),
@@ -68,14 +89,25 @@ defmodule DealAgentWeb.RiderLive do
   def render(assigns) do
     ~H"""
     <main class="mx-auto max-w-2xl p-5 space-y-6">
-      <section :for={offer <- @offers} class="rounded border p-4">
+      <section
+        :for={offer <- @offers}
+        id={"shopping-offer-#{offer.id}"}
+        role="alert"
+        aria-live="assertive"
+        class="rounded border-2 border-blue-700 bg-blue-50 p-4"
+      >
         <h2>New shopping offer</h2>
         <p>
           Pickup: {DealAgent.Dispatch.Matching.pickup(offer).store} · {DealAgent.Dispatch.Matching.pickup(
             offer
           ).name}
         </p>
-        <p>Respond before {offer.expires_at}. Customer details appear after acceptance.</p>
+        <p>
+          New shopping request within 5 km. {max(
+            0,
+            DateTime.diff(offer.expires_at, DealAgent.Dispatch.Matching.now())
+          )} seconds remaining to respond. Customer details appear after acceptance.
+        </p>
         <button phx-click="offer" phx-value-offer_id={offer.id} phx-value-action="accept">
           Accept shopping offer
         </button>
@@ -94,6 +126,47 @@ defmodule DealAgentWeb.RiderLive do
       <p>
         Available riders see new order offers here. Accepting reserves the job. Updates refresh every five seconds.
       </p>
+      <section class="rounded border p-4 space-y-3" id="rider-location">
+        <h2 class="font-semibold">Your dispatch location</h2>
+        <p>
+          For local testing, enter a position near the pickup branch. This form does not track your phone automatically.
+        </p>
+        <p :if={@rider.location_updated_at}>
+          Last update: {@rider.location_updated_at}. Positions older than two minutes are excluded from new offers; update again while testing.
+        </p>
+        <p :if={is_nil(@rider.location_updated_at)}>
+          No location saved. You cannot receive nearby offers yet.
+        </p>
+        <.form
+          for={@location_form}
+          id="rider-location-form"
+          phx-submit="update-location"
+          class="space-y-3"
+        >
+          <.input
+            field={@location_form[:latitude]}
+            type="number"
+            label="Latitude"
+            min="-90"
+            max="90"
+            step="any"
+            required
+          />
+          <.input
+            field={@location_form[:longitude]}
+            type="number"
+            label="Longitude"
+            min="-180"
+            max="180"
+            step="any"
+            required
+          />
+          <.button>Update dispatch location</.button>
+        </.form>
+        <p>
+          Matching uses a 5 km straight-line radius around the pickup branch. Being nearby does not guarantee an offer: the nearest eligible rider is offered first.
+        </p>
+      </section>
       <p :if={@jobs == []}>No jobs available.</p>
       <article
         :for={order <- @jobs}
