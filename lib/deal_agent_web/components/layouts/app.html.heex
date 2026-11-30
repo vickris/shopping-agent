@@ -12,6 +12,24 @@
     <a href="#shopping-list" class="header-basket">
       <.icon name="hero-shopping-cart" class="h-6 w-6" /> Your list
     </a>
+    <details :if={assigns[:current_customer]} id="customer-profile" class="header-profile">
+      <summary aria-label={"Profile for #{@current_customer.name || @current_customer.phone || @current_customer.email || "My account"}"}>
+        <span class="profile-avatar">
+          <.icon name="hero-user-circle" class="h-7 w-7" />
+          <span class="profile-online" aria-hidden="true"></span>
+        </span>
+        <span class="profile-name">
+          {@current_customer.name || @current_customer.phone || @current_customer.email ||
+            "My account"}
+        </span>
+        <span class="profile-status">Signed in</span>
+      </summary>
+      <div class="profile-menu">
+        <.link href="/sign-out" method="delete">
+          <.icon name="hero-arrow-right-start-on-rectangle" class="h-4 w-4" /> Logout
+        </.link>
+      </div>
+    </details>
   </div>
 </header>
 <nav class="retail-nav" aria-label="Shopping navigation">
@@ -20,7 +38,6 @@
   <a href="#assistant-heading">Shopping assistant</a>
   <a :if={assigns[:current_customer]} href="/account/orders">My orders</a>
   <a :if={is_nil(assigns[:current_customer])} href="/sign-in">Sign in</a>
-  <.link :if={assigns[:current_customer]} href="/sign-out" method="delete">Sign out</.link>
   <span>Carrefour · Quickmart · Naivas · Foodplus</span>
 </nav>
 <main class="tool-main">
