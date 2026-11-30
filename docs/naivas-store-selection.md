@@ -2,11 +2,11 @@
 
 1. Refresh Shopping Agent after updating the application. Close any older Naivas
    store windows first so they do not keep running the previous browser code.
-2. Click **Select / change Naivas store**. A fresh manual Naivas session opens in
+2. Expand **Store status and optional location settings**. In the Naivas card, click **Select / change Naivas store**. A fresh manual Naivas session opens in
    the local browser window, or in the embedded store view when enabled.
 3. On Naivas, choose **Pick at store**, select the required branch and click
    Naivas's **Confirm** button.
-4. Back in Shopping Agent, click **Confirm Naivas store**. Confirmation succeeds
+4. Back in Shopping Agent, click **I confirmed delivery in the store** in the same Naivas card. Confirmation succeeds
    only after the branch is displayed in the Naivas header and remains selected
    when navigating to its product search page.
 5. The confirmed branch is shown in Shopping Agent and used for subsequent

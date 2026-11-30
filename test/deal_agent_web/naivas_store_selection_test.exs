@@ -4,10 +4,21 @@ defmodule DealAgentWeb.NaivasStoreSelectionTest do
 
   test "explicit Naivas store setup survives a later browser location update", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
-    view |> element("button[phx-click='naivas-store']") |> render_click()
-    wait(fn -> has_element?(view, "#naivas-store-setup button[phx-click='delivery-window']") end)
-    view |> element("#naivas-store-setup button[phx-click='delivery-window']") |> render_click()
-    wait(fn -> has_element?(view, "#naivas-store-setup", "Selected Naivas location") end)
+    refute has_element?(view, "#naivas-store-setup")
+    view |> element("#naivas-delivery button[phx-click='naivas-store']") |> render_click()
+
+    wait(fn ->
+      has_element?(
+        view,
+        "#naivas-delivery button[phx-click='delivery-window'][phx-value-action='confirm']"
+      )
+    end)
+
+    view
+    |> element("#naivas-delivery button[phx-click='delivery-window'][phx-value-action='confirm']")
+    |> render_click()
+
+    wait(fn -> has_element?(view, "#naivas-delivery", "Location confirmed") end)
 
     assert has_element?(view, "#naivas-delivery", "Naivas pickup store confirmed")
 
@@ -17,7 +28,7 @@ defmodule DealAgentWeb.NaivasStoreSelectionTest do
       "accuracy" => 50
     })
 
-    assert has_element?(view, "#naivas-store-setup", "Selected Naivas location")
+    assert has_element?(view, "#naivas-delivery", "Location confirmed")
   end
 
   defp wait(fun, n \\ 100)
