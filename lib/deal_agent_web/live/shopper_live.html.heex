@@ -98,35 +98,6 @@
     <p class="mt-2 text-sm text-gray-600">
       We select and confirm each store’s location automatically, then keep it for product searches.
     </p>
-    <section
-      :if={@local_browser_enabled or @remote_checkout_enabled}
-      id="naivas-store-setup"
-      class="mt-4 rounded border p-3"
-    >
-      <h3 class="font-semibold">Choose your Naivas store</h3>
-      <p>
-        Select Pick at store in the Naivas window, choose a branch and press Confirm. Then confirm the selected store here.
-      </p>
-      <button phx-click="naivas-store" class="mt-2 rounded bg-blue-700 px-3 py-2 text-white">
-        Select / change Naivas store
-      </button>
-      <button
-        :if={
-          @delivery_sessions["naivas"] &&
-            Map.get(@delivery_sessions["naivas"], :source) == :manual_store &&
-            @delivery_sessions["naivas"].status != "opening"
-        }
-        phx-click="delivery-window"
-        phx-value-action="confirm"
-        phx-value-store="naivas"
-        class="ml-2 underline"
-      >
-        Confirm Naivas store
-      </button>
-      <p :if={@delivery_sessions["naivas"] && @delivery_sessions["naivas"].label}>
-        Selected Naivas location: {@delivery_sessions["naivas"].label}
-      </p>
-    </section>
     <div
       :if={@remote_checkout_enabled}
       id="naivas-address-setup"
@@ -147,6 +118,35 @@
       <summary class="cursor-pointer text-sm text-gray-600">
         Store status and optional location settings
       </summary>
+      <section
+        :if={@local_browser_enabled or @remote_checkout_enabled}
+        id="naivas-store-setup"
+        class="mt-4 rounded border p-3"
+      >
+        <h3 class="font-semibold">Choose your Naivas store</h3>
+        <p>
+          Select Pick at store in the Naivas window, choose a branch and press Confirm. Then confirm the selected store here.
+        </p>
+        <button phx-click="naivas-store" class="mt-2 rounded bg-blue-700 px-3 py-2 text-white">
+          Select / change Naivas store
+        </button>
+        <button
+          :if={
+            @delivery_sessions["naivas"] &&
+              Map.get(@delivery_sessions["naivas"], :source) == :manual_store &&
+              @delivery_sessions["naivas"].status != "opening"
+          }
+          phx-click="delivery-window"
+          phx-value-action="confirm"
+          phx-value-store="naivas"
+          class="ml-2 underline"
+        >
+          Confirm Naivas store
+        </button>
+        <p :if={@delivery_sessions["naivas"] && @delivery_sessions["naivas"].label}>
+          Selected Naivas location: {@delivery_sessions["naivas"].label}
+        </p>
+      </section>
       <div class="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <div
           :for={store <- @stores}
