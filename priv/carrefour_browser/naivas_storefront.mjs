@@ -15,7 +15,15 @@ export async function waitForNaivasSearch(page) {
 }
 export async function readNaivasPickupStore(page) {
   const pickup=page.getByRole('button',{name:'Pick at store',exact:true}).filter({visible:true}).first();
-  if(!await pickup.count())return null;
+  if(!await pickup.count()) {
+    // The server renders the default delivery header before React restores
+    // pickup mode. Do not commit to the address reader while that happens.
+    const address=page.locator(naivasLocationSelector).filter({visible:true}).first();
+    const label=await address.count()?(await address.innerText()).trim():'';
+    if(label && !/^Nairobi,?\s*Kenya$|select.*address|your address/i.test(label))return null;
+    try {await pickup.waitFor({state:'visible',timeout:15000});}
+    catch(error) {if(error.name==='TimeoutError')return null;throw error;}
+  }
   const dialog=page.getByRole('dialog').filter({hasText:'Nearest Stores'});
   // Navigation returns server-rendered controls before their click handlers
   // hydrate. Retry opening only when the preceding click had no effect.
@@ -30,7 +38,22 @@ export async function readNaivasPickupStore(page) {
     // Stores arrive asynchronously after the picker opens. An immediate count
     // incorrectly treats a saved branch as an unconfirmed delivery address.
     await selected.waitFor({state:'visible',timeout:15000});
-    name=(await selected.locator('p').first().innerText()).trim();
+    // On reload Naivas initially selects its default branch, then restores the
+    // saved branch. Re-read the selected name while waiting: capturing the
+    // default once makes a successfully restored pickup look unconfirmed.
+    try {
+      await page.waitForFunction(()=>{
+        const dialog=[...document.querySelectorAll('[role="dialog"]')].find(el=>el.textContent.includes('Nearest Stores'));
+        const name=dialog?.querySelector('button[aria-pressed="true"] p')?.textContent.trim();
+        return name && [...document.querySelectorAll('button')].some(el=>
+          !dialog.contains(el) && el.getClientRects().length && el.textContent.trim()===name);
+      },null,{timeout:10000});
+      name=(await selected.locator('p').first().innerText()).trim();
+    } catch(error) {
+      if(error.name!=='TimeoutError')throw error;
+      // A saved delivery address need not match a pickup branch.
+      return null;
+    }
   } finally {
     await dialog.getByRole('button',{name:'Close',exact:true}).click();
     await dialog.waitFor({state:'hidden',timeout:10000});
