@@ -25,6 +25,10 @@
         <span class="profile-status">Signed in</span>
       </summary>
       <div class="profile-menu">
+        <a href="/rider/register">Become a rider / rider status</a>
+        <a :if={DealAgent.Accounts.Roles.has?(@current_customer, "rider")} href="/rider/mobile">
+          Connect rider app
+        </a>
         <.link href="/sign-out" method="delete">
           <.icon name="hero-arrow-right-start-on-rectangle" class="h-4 w-4" /> Logout
         </.link>

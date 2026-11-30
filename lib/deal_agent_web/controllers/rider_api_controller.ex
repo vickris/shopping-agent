@@ -5,11 +5,32 @@ defmodule DealAgentWeb.RiderAPIController do
 
   defp authenticate(conn, _) do
     with ["Bearer " <> token] <- get_req_header(conn, "authorization"),
-         %{} = rider <- Dispatch.by_token(token) do
-      assign(conn, :rider, rider)
+         %{} = rider <-
+           DealAgent.Accounts.RiderMobile.authenticate(token) || Dispatch.by_token(token) do
+      conn |> put_resp_header("cache-control", "no-store") |> assign(:rider, rider)
     else
       _ -> conn |> put_status(401) |> json(%{error: "unauthorized"}) |> halt()
     end
+  end
+
+  def me(conn, _) do
+    rider = conn.assigns.rider
+
+    jobs =
+      Dispatch.jobs(rider)
+      |> Enum.filter(&(&1.rider_id == rider.id and &1.status not in ["delivered", "cancelled"]))
+
+    json(conn, %{
+      rider: %{id: rider.id, name: rider.name, available: rider.available},
+      jobs: Enum.map(jobs, &%{id: &1.id, store: &1.store, status: &1.status})
+    })
+  end
+
+  def logout(conn, _) do
+    ["Bearer " <> token] = get_req_header(conn, "authorization")
+    Dispatch.availability(conn.assigns.rider, false)
+    DealAgent.Accounts.RiderMobile.revoke(token)
+    json(conn, %{ok: true})
   end
 
   def location(conn, attrs), do: respond(conn, Matching.location(conn.assigns.rider, attrs))

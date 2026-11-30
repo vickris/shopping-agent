@@ -1,0 +1,43 @@
+export type Rider = {id: string; name: string; available: boolean};
+export type Offer = {id: string; order_id: string; expires_at: string; pickup: {store: string; name: string; latitude: number; longitude: number}};
+export type Job = {id: string; store: string; status: string};
+export type Session = {server: string; token: string};
+
+export class APIError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(status === 401 ? 'Sign in again. Your code or app session has expired.' : status === 404 ? 'This server needs the rider app update before you can connect.' : status === 409 ? 'This offer or action is no longer available. Refresh and try again.' : 'Could not reach the server. Check your connection and try again.');
+    this.status = status;
+  }
+}
+
+export function serverURL(value: string) {
+  const url = new URL(value.trim());
+  const local = /^(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(url.hostname);
+  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' || !(url.protocol === 'https:' || (url.protocol === 'http:' && local))) throw new Error('Use an HTTPS server address, or a local network address for testing.');
+  return url.origin;
+}
+
+export async function request<T>(session: Session, path: string, method = 'GET', body?: unknown): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(`${session.server}/api/rider${path}`, {
+      method, signal: controller.signal, redirect: 'error',
+      headers: {'Content-Type': 'application/json', ...(session.token ? {Authorization: `Bearer ${session.token}`} : {})},
+      ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+    });
+    if (!response.ok) throw new APIError(response.status);
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
+
+export function liveOffers(offers: Offer[], now = Date.now()) {
+  return offers.filter(offer => Number.isFinite(Date.parse(offer.expires_at)) && Date.parse(offer.expires_at) > now);
+}
+
+export function unannouncedOffers(offers: Offer[], seen: Set<string>, now = Date.now()) {
+  const fresh = liveOffers(offers, now).filter(offer => !seen.has(offer.id));
+  fresh.forEach(offer => seen.add(offer.id));
+  return fresh;
+}

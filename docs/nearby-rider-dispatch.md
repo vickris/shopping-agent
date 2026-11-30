@@ -1,3 +1,8 @@
+> Update: approved account holders can now connect the cross-platform rider app.
+> See [the mobile app runbook](../mobile/rider/README.md) for signup, one-time
+> app sign-in, foreground GPS, sound alerts and iPhone setup. The historical
+> checkpoint notes below describe the earlier web-only implementation.
+
 # Nearby rider dispatch — checkpoint 1
 
 The dispatch backend supports real pickup branches, rider location updates,

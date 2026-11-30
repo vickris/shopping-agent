@@ -22,6 +22,9 @@ defmodule DealAgentWeb.Router do
   scope "/", DealAgentWeb do
     pipe_through :api
     get "/health", HealthController, :show
+    post "/api/rider/mobile/session", RiderMobileSessionController, :create
+    get "/api/rider/me", RiderAPIController, :me
+    delete "/api/rider/mobile/session", RiderAPIController, :logout
     post "/api/rider/location", RiderAPIController, :location
     post "/api/rider/availability", RiderAPIController, :availability
     get "/api/rider/offers", RiderAPIController, :offers
@@ -53,6 +56,7 @@ defmodule DealAgentWeb.Router do
     live_session :rider_registration, on_mount: [{DealAgentWeb.CustomerAuth, :require}] do
       live "/rider/register", RiderRegistrationLive
       live "/rider/dashboard", RiderLive
+      live "/rider/mobile", RiderMobileLive
     end
 
     live_session :admin_users, on_mount: [{DealAgentWeb.CustomerAuth, :admin}] do

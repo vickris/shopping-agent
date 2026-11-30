@@ -19,7 +19,11 @@ config :deal_agent, DealAgent.Repo,
 # Binding to loopback ipv4 address prevents access from other machines.
 config :deal_agent, DealAgentWeb.Endpoint,
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
-  http: [ip: {127, 0, 0, 1}, port: 4000],
+  # Opt in when testing the rider app from a phone on the same trusted LAN.
+  http: [
+    ip: if(System.get_env("MOBILE_LAN") == "true", do: {0, 0, 0, 0}, else: {127, 0, 0, 1}),
+    port: 4000
+  ],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,

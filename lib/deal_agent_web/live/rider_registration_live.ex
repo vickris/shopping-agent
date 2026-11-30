@@ -30,6 +30,7 @@ defmodule DealAgentWeb.RiderRegistrationLive do
       <a :if={@current_customer.rider_status == "approved"} href="/rider/dashboard" class="underline">
         Open rider dashboard
       </a>
+      <a href="/rider/mobile" class="underline">Connect the rider mobile app</a>
       <a href="/account/orders" class="underline">My orders</a>
     </section>
     """

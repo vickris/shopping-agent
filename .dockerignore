@@ -16,3 +16,6 @@ cover
 *.key
 erl_crash.dump
 .DS_Store
+
+# The native client is built separately from the Phoenix release.
+mobile/
