@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.PLAYWRIGHT_BROWSERS_PATH ||= '0';
-const {chromium} = await import('playwright');
+const {chromium,firefox} = await import('playwright');
 const {readLocation, confirmLocation} = await import('./delivery_location.mjs');
 
-async function withPage(run) {
-  const browser = await chromium.launch({headless: true, channel: 'chromium'});
+async function withPage(run,engine=chromium) {
+  const browser = await engine.launch({headless:true,...(engine===chromium?{channel:'chromium'}:{})});
   try { await run(await browser.newPage()); } finally { await browser.close(); }
 }
 
@@ -76,3 +76,24 @@ test('Naivas pickup confirmation verifies the saved branch across search navigat
   await page.setContent(html.replaceAll('GATEWAY MALL SYOKIMAU NAIVAS','KATANI ROAD'));
   await assert.rejects(confirmLocation(page,'naivas','Naivas pickup store',undefined,url=>page.goto(url)),/location_not_saved/);
 }));
+
+// Naivas fetches the store list after opening the picker and hydrates its
+// controls after navigation. A rendered button is not necessarily interactive.
+for(const engine of [chromium,firefox])test(`Naivas waits for hydration and asynchronous pickup selection (${engine.name()})`,async()=>withPage(async page=>{
+  const html=`<button id="location">GATEWAY MALL SYOKIMAU NAIVAS</button>
+    <button id="pickup">Pick at store</button>
+    <div role="dialog" hidden><h2>Nearest Stores</h2><div id="stores"></div>
+      <button onclick="this.parentElement.hidden=true">Close</button></div>
+    <script>
+      setTimeout(()=>document.querySelector('#pickup').onclick=()=>{
+        document.querySelector('[role=dialog]').hidden=false;
+        setTimeout(()=>document.querySelector('#stores').innerHTML=
+          '<button aria-pressed="true"><p>GATEWAY MALL SYOKIMAU NAIVAS</p>Open</button>',350);
+      },350);
+    </script>`;
+  await page.route('https://www.naivas.online/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.goto('https://www.naivas.online/');
+  assert.deepEqual(await confirmLocation(page,'naivas','Naivas pickup store',undefined,url=>page.goto(url)),{
+    label:'GATEWAY MALL SYOKIMAU NAIVAS',branch:'GATEWAY MALL SYOKIMAU NAIVAS',confirmation:'store_pickup'
+  });
+},engine));

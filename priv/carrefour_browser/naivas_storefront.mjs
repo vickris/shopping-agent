@@ -14,15 +14,22 @@ export async function waitForNaivasSearch(page) {
   },null,{timeout:25000});
 }
 export async function readNaivasPickupStore(page) {
-  const pickup=page.getByRole('button',{name:'Pick at store',exact:true});
+  const pickup=page.getByRole('button',{name:'Pick at store',exact:true}).filter({visible:true}).first();
   if(!await pickup.count())return null;
-  await pickup.click();
   const dialog=page.getByRole('dialog').filter({hasText:'Nearest Stores'});
+  // Navigation returns server-rendered controls before their click handlers
+  // hydrate. Retry opening only when the preceding click had no effect.
+  for(let attempt=0;attempt<3 && !await dialog.isVisible();attempt++) {
+    await pickup.click();
+    await dialog.waitFor({state:'visible',timeout:3000}).catch(()=>{});
+  }
   await dialog.waitFor({state:'visible',timeout:10000});
   let name;
   try {
     const selected=dialog.locator('button[aria-pressed="true"]');
-    if(await selected.count()!==1)return null;
+    // Stores arrive asynchronously after the picker opens. An immediate count
+    // incorrectly treats a saved branch as an unconfirmed delivery address.
+    await selected.waitFor({state:'visible',timeout:15000});
     name=(await selected.locator('p').first().innerText()).trim();
   } finally {
     await dialog.getByRole('button',{name:'Close',exact:true}).click();
