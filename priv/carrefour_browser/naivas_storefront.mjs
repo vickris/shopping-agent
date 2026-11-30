@@ -1,7 +1,7 @@
 export const naivasLocationSelector='button[data-slot="dropdown-menu-trigger"]:has(span.truncate)';
 export const naivasSearchURL=query=>'https://www.naivas.online/search?q='+encodeURIComponent(query.trim());
 export async function modernNaivas(page) {
-  return await page.locator(naivasLocationSelector).count()>0;
+  return await page.locator(naivasLocationSelector).count()>0 || await page.getByRole('button',{name:'Pick at store',exact:true}).count()>0;
 }
 export async function waitForNaivasSearch(page) {
   await page.waitForFunction(()=>{
@@ -13,7 +13,30 @@ export async function waitForNaivasSearch(page) {
     return Boolean(document.querySelector('div.border-naivas-bg a span.line-clamp-2')) || [...document.querySelectorAll('h2')].some(el=>/^\s*0 Search Results Found\s*$/.test(el.textContent));
   },null,{timeout:25000});
 }
+export async function readNaivasPickupStore(page) {
+  const pickup=page.getByRole('button',{name:'Pick at store',exact:true});
+  if(!await pickup.count())return null;
+  await pickup.click();
+  const dialog=page.getByRole('dialog').filter({hasText:'Nearest Stores'});
+  await dialog.waitFor({state:'visible',timeout:10000});
+  let name;
+  try {
+    const selected=dialog.locator('button[aria-pressed="true"]');
+    if(await selected.count()!==1)return null;
+    name=(await selected.locator('p').first().innerText()).trim();
+  } finally {
+    await dialog.getByRole('button',{name:'Close',exact:true}).click();
+    await dialog.waitFor({state:'hidden',timeout:10000});
+  }
+  // The chooser preselects a default even before confirmation. Only the
+  // storefront header proves that the shopper actually saved this branch.
+  if(!name || /Nairobi,?\s*Kenya|select.*store/i.test(name))return null;
+  try {await page.getByRole('button',{name,exact:true}).waitFor({state:'visible',timeout:5000});} catch {return null;}
+  return {label:name,branch:name};
+}
 export async function readModernNaivasLocation(page) {
+  const pickup=await readNaivasPickupStore(page);
+  if(pickup)return pickup;
   const trigger=page.locator(naivasLocationSelector).filter({visible:true}).first();
   await trigger.waitFor({state:'visible',timeout:10000});
   await page.waitForFunction(selector=>[...document.querySelectorAll(selector)].some(el=>{

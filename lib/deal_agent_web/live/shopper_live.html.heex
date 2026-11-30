@@ -98,6 +98,35 @@
     <p class="mt-2 text-sm text-gray-600">
       We select and confirm each store’s location automatically, then keep it for product searches.
     </p>
+    <section
+      :if={@local_browser_enabled or @remote_checkout_enabled}
+      id="naivas-store-setup"
+      class="mt-4 rounded border p-3"
+    >
+      <h3 class="font-semibold">Choose your Naivas store</h3>
+      <p>
+        Select Pick at store in the Naivas window, choose a branch and press Confirm. Then confirm the selected store here.
+      </p>
+      <button phx-click="naivas-store" class="mt-2 rounded bg-blue-700 px-3 py-2 text-white">
+        Select / change Naivas store
+      </button>
+      <button
+        :if={
+          @delivery_sessions["naivas"] &&
+            Map.get(@delivery_sessions["naivas"], :source) == :manual_store &&
+            @delivery_sessions["naivas"].status != "opening"
+        }
+        phx-click="delivery-window"
+        phx-value-action="confirm"
+        phx-value-store="naivas"
+        class="ml-2 underline"
+      >
+        Confirm Naivas store
+      </button>
+      <p :if={@delivery_sessions["naivas"] && @delivery_sessions["naivas"].label}>
+        Selected Naivas location: {@delivery_sessions["naivas"].label}
+      </p>
+    </section>
     <div
       :if={@remote_checkout_enabled}
       id="naivas-address-setup"
@@ -168,7 +197,7 @@
             >
               {cond do
                 profile.status == "confirming" -> "Checking location…"
-                store.id == "naivas" -> "Use this area for Naivas"
+                store.id == "naivas" -> "Confirm Naivas store / location"
                 true -> "I confirmed delivery in the store"
               end}
             </button>
@@ -724,14 +753,21 @@
     <div>
       <h2 id="remote-checkout-heading">
         <%= if is_nil(@cart_jobs[@remote_store]) do %>
-          {Enum.find(@stores, &(&1.id == @remote_store)).label} delivery address
+          {Enum.find(@stores, &(&1.id == @remote_store)).label} {if Map.get(
+                                                                      @delivery_sessions[
+                                                                        @remote_store
+                                                                      ] || %{},
+                                                                      :source
+                                                                    ) == :manual_store,
+                                                                    do: "store selection",
+                                                                    else: "delivery address"}
         <% else %>
           Checkout at {Enum.find(@stores, &(&1.id == @remote_store)).label}
         <% end %>
       </h2>
       <p>
         <%= if is_nil(@cart_jobs[@remote_store]) do %>
-          Enter and save your address in the store form below, then click Confirm saved delivery address. You can continue shopping here once the store confirms it.
+          Select and save your store or address in the view below, then click Confirm saved delivery address / store. For pickup, choose Pick at store, select your branch and press Confirm on Naivas first.
         <% else %>
           Review the address, final total and payment yourself. The session expires after 30 minutes or if you leave this page.
         <% end %>
@@ -753,7 +789,7 @@
       phx-value-action="confirm"
       phx-value-store={@remote_store}
     >
-      Confirm saved delivery address
+      Confirm saved delivery address / store
     </button>
     <button type="button" phx-click="remote-close">Back to comparison</button>
     <button

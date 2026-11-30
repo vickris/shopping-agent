@@ -256,14 +256,22 @@ defmodule DealAgentWeb.ShopperLive do
   def handle_event("location-detected", point, socket) do
     with {:ok, %{} = _coordinates} <- DealAgent.Delivery.Coordinates.normalize(point),
          false <- Enum.any?(socket.assigns.cart_jobs, fn {_, job} -> job.status != "closed" end) do
-      for {_, profile} <- socket.assigns.delivery_sessions,
+      manual =
+        Map.filter(socket.assigns.delivery_sessions, fn {_, p} ->
+          Map.get(p, :source) == :manual_store
+        end)
+
+      auto_stores = Enum.reject(@stores, &Map.has_key?(manual, &1.id))
+
+      for {key, profile} <- socket.assigns.delivery_sessions,
+          not Map.has_key?(manual, key),
           do: DeliverySessions.command(self(), profile.id, "close")
 
-      socket = Enum.reduce(@stores, socket, &invalidate_store(&2, &1))
+      socket = Enum.reduce(auto_stores, socket, &invalidate_store(&2, &1))
       socket = assign(socket, :delivery_sessions, %{})
 
       profiles =
-        Map.new(@stores, fn store ->
+        Map.new(auto_stores, fn store ->
           profile =
             case DeliverySessions.start(self(), store.id, "Near you", point) do
               {:ok, id} ->
@@ -283,6 +291,7 @@ defmodule DealAgentWeb.ShopperLive do
           {store.id, profile}
         end)
         |> Map.reject(fn {_, value} -> is_nil(value) end)
+        |> Map.merge(manual)
 
       {:noreply,
        socket
@@ -367,6 +376,58 @@ defmodule DealAgentWeb.ShopperLive do
            :error,
            "Close the existing store session, then enter a delivery area of 1–200 characters."
          )}
+    end
+  end
+
+  def handle_event("naivas-store", _, socket) do
+    if socket.assigns.local_browser_enabled or socket.assigns.remote_checkout_enabled do
+      store = store_for(%{"store" => "naivas"})
+      profile = socket.assigns.delivery_sessions["naivas"]
+      if profile, do: DeliverySessions.command(self(), profile.id, "close")
+
+      socket =
+        socket
+        |> invalidate_store(store)
+        |> assign(:delivery_sessions, Map.delete(socket.assigns.delivery_sessions, "naivas"))
+
+      case DeliverySessions.start(self(), "naivas", "Naivas pickup store") do
+        {:ok, id} ->
+          profile = %{
+            id: id,
+            status: "opening",
+            area: "Naivas pickup store",
+            label: nil,
+            source: :manual_store,
+            message:
+              "Choose Pick at store, select a branch and confirm it on Naivas, then confirm here."
+          }
+
+          {:noreply,
+           socket
+           |> assign(
+             :delivery_sessions,
+             Map.put(socket.assigns.delivery_sessions, "naivas", profile)
+           )
+           |> assign(
+             :pending_address_store,
+             if(socket.assigns.remote_checkout_enabled, do: "naivas")
+           )}
+
+        _ ->
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "Naivas store setup could not start. Close its existing window and try again."
+           )}
+      end
+    else
+      {:noreply,
+       put_flash(
+         socket,
+         :error,
+         "Naivas store selection needs the local store window or embedded store view enabled."
+       )}
     end
   end
 
@@ -1141,10 +1202,16 @@ defmodule DealAgentWeb.ShopperLive do
                 else: socket
 
             socket =
-              if store_id == "naivas" and location["confirmation"] == "store_address" and
+              if store_id == "naivas" and
+                   location["confirmation"] in ["store_address", "store_pickup"] and
                    is_nil(socket.assigns.cart_jobs[store_id]),
                  do: assign(socket, :remote_store, nil),
                  else: socket
+
+            pickup_message =
+              if location["confirmation"] == "store_pickup",
+                do:
+                  "Naivas pickup store confirmed. Your rider collects from this branch; supermarket delivery coverage is not implied."
 
             updated =
               %{
@@ -1152,22 +1219,23 @@ defmodule DealAgentWeb.ShopperLive do
                 | status: "confirmed",
                   label: location["label"],
                   message:
-                    if(location["confirmation"] == "user_override",
-                      do:
-                        "Using your supplied area. Naivas has not verified delivery there; check the address and availability at checkout.",
-                      else:
-                        if(location["confirmation"] == "geolocation",
-                          do:
-                            "Using the store service area selected from your current location. Final delivery availability is checked at checkout.",
-                          else:
-                            if(location["confirmation"] == "store_address",
-                              do:
-                                "Naivas saved your delivery address. You can select items and prepare your cart.",
-                              else:
-                                "Using the delivery location you confirmed in the store window."
-                            )
-                        )
-                    )
+                    pickup_message ||
+                      if(location["confirmation"] == "user_override",
+                        do:
+                          "Using your supplied area. Naivas has not verified delivery there; check the address and availability at checkout.",
+                        else:
+                          if(location["confirmation"] == "geolocation",
+                            do:
+                              "Using the store service area selected from your current location. Final delivery availability is checked at checkout.",
+                            else:
+                              if(location["confirmation"] == "store_address",
+                                do:
+                                  "Naivas saved your delivery address. You can select items and prepare your cart.",
+                                else:
+                                  "Using the delivery location you confirmed in the store window."
+                              )
+                          )
+                      )
               }
               |> Map.put(:confirmation, location["confirmation"])
               |> Map.put(:branch_id, location["branch_id"])

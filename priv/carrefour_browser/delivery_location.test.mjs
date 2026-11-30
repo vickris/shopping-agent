@@ -61,3 +61,18 @@ test('modern Naivas confirms only the saved address retained after navigation',a
   await page.setContent('<button data-slot="dropdown-menu-trigger"><span class="truncate">Changed address</span></button>');
   await assert.rejects(confirmLocation(page,'naivas','Naivas delivery address',undefined,url=>page.goto(url)),/location_not_saved/);
 }));
+
+test('Naivas pickup confirmation verifies the saved branch across search navigation',async()=>withPage(async page=>{
+  const html=`<button id="location">GATEWAY MALL SYOKIMAU NAIVAS</button>
+    <button onclick="document.querySelector('[role=dialog]').hidden=false">Pick at store</button>
+    <div role="dialog" hidden><h2>Nearest Stores</h2>
+      <button aria-pressed="true"><p>GATEWAY MALL SYOKIMAU NAIVAS</p>Open 08:00 AM - 09:00 PM</button>
+      <button onclick="this.parentElement.hidden=true">Close</button></div>`;
+  await page.route('https://www.naivas.online/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.goto('https://www.naivas.online/');
+  assert.deepEqual(await confirmLocation(page,'naivas','Naivas pickup store',undefined,url=>page.goto(url)),{
+    label:'GATEWAY MALL SYOKIMAU NAIVAS',branch:'GATEWAY MALL SYOKIMAU NAIVAS',confirmation:'store_pickup'
+  });
+  await page.setContent(html.replaceAll('GATEWAY MALL SYOKIMAU NAIVAS','KATANI ROAD'));
+  await assert.rejects(confirmLocation(page,'naivas','Naivas pickup store',undefined,url=>page.goto(url)),/location_not_saved/);
+}));

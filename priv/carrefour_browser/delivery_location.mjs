@@ -55,7 +55,7 @@ export async function confirmLocation(page, store, area, initial, navigate) {
     await navigate(naivasSearchURL('milk'));
     const retained=await readLocation(page,store);
     if(retained.label!==location.label)throw Error('location_not_saved');
-    return {...retained,confirmation:'store_address'};
+    return {...retained,confirmation:retained.branch?'store_pickup':'store_address'};
   }
   return store === 'naivas' ? {...location, confirmation: 'user_override'} : location;
 }
