@@ -114,11 +114,36 @@
         Set Naivas delivery address
       </button>
     </div>
-    <details class="mt-4">
-      <summary class="cursor-pointer text-sm text-gray-600">
+    <section class="mt-4" aria-label="Store settings">
+      <button
+        id="open-store-settings"
+        type="button"
+        phx-click="open-store-settings"
+        aria-expanded={to_string(@store_settings_open)}
+        aria-controls="store-settings-panel"
+        class="cursor-pointer text-sm text-gray-600"
+      >
+        <span aria-hidden="true">{if @store_settings_open, do: "▾", else: "▸"}</span>
         Store status and optional location settings
-      </summary>
-      <div class="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      </button>
+      <div
+        id="store-settings-panel"
+        hidden={not @store_settings_open}
+        class={[
+          "mt-4 gap-4 md:grid-cols-2 xl:grid-cols-4",
+          if(@store_settings_open, do: "grid", else: "hidden")
+        ]}
+      >
+        <div class="col-span-full flex justify-end">
+          <button
+            type="button"
+            phx-click="close-store-settings"
+            aria-label="Close store settings"
+            class="rounded border px-3 py-2 text-sm"
+          >
+            Close
+          </button>
+        </div>
         <div
           :for={store <- @stores}
           id={"#{store.id}-delivery"}
@@ -180,7 +205,8 @@
             </button>
             <button
               :if={
-                Map.get(profile, :source) == :browser_location and profile.status == "unavailable"
+                Map.get(profile, :source) == :browser_location and
+                  profile.status == "unavailable"
               }
               phx-click="delivery-window"
               phx-value-action="locate"
@@ -241,7 +267,7 @@
           <% end %>
         </div>
       </div>
-    </details>
+    </section>
   </section>
   <div class="shopping-workbench">
     <section class="assistant-panel" aria-labelledby="assistant-heading">

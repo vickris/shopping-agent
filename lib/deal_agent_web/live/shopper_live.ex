@@ -70,6 +70,7 @@ defmodule DealAgentWeb.ShopperLive do
        Application.get_env(:deal_agent, :local_helper_enabled, false) and
          not Application.get_env(:deal_agent, :remote_checkout_enabled, false)
      )
+     |> assign(:store_settings_open, false)
      |> assign(:naivas_address_choices, %{})
      |> assign(:pending_address_store, nil)
      |> assign(:remote_store, nil)
@@ -171,6 +172,12 @@ defmodule DealAgentWeb.ShopperLive do
   end
 
   defp resume_draft(socket, _), do: socket
+
+  def handle_event("open-store-settings", _, socket),
+    do: {:noreply, assign(socket, :store_settings_open, true)}
+
+  def handle_event("close-store-settings", _, socket),
+    do: {:noreply, assign(socket, :store_settings_open, false)}
 
   # Old open tabs must enter the order review instead of starting supermarket checkout.
   def handle_event(event, params, socket) when event in ["shop-now"],

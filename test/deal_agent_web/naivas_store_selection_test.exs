@@ -5,6 +5,10 @@ defmodule DealAgentWeb.NaivasStoreSelectionTest do
   test "explicit Naivas store setup survives a later browser location update", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     refute has_element?(view, "#naivas-store-setup")
+    assert has_element?(view, "#store-settings-panel[hidden]")
+    view |> element("#open-store-settings") |> render_click()
+    refute has_element?(view, "#store-settings-panel[hidden]")
+    assert has_element?(view, "#open-store-settings[aria-expanded='true']")
     view |> element("#naivas-delivery button[phx-click='naivas-store']") |> render_click()
 
     wait(fn ->
@@ -21,6 +25,7 @@ defmodule DealAgentWeb.NaivasStoreSelectionTest do
     wait(fn -> has_element?(view, "#naivas-delivery", "Location confirmed") end)
 
     assert has_element?(view, "#naivas-delivery", "Naivas pickup store confirmed")
+    refute has_element?(view, "#store-settings-panel[hidden]")
 
     render_hook(view, "location-detected", %{
       "latitude" => -1.3,
@@ -29,6 +34,12 @@ defmodule DealAgentWeb.NaivasStoreSelectionTest do
     })
 
     assert has_element?(view, "#naivas-delivery", "Location confirmed")
+    refute has_element?(view, "#store-settings-panel[hidden]")
+    view |> element("#open-store-settings") |> render_click()
+    refute has_element?(view, "#store-settings-panel[hidden]")
+    view |> element("button[phx-click='close-store-settings']") |> render_click()
+    assert has_element?(view, "#store-settings-panel[hidden]")
+    assert has_element?(view, "#open-store-settings[aria-expanded='false']")
   end
 
   defp wait(fun, n \\ 100)
