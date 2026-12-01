@@ -71,6 +71,7 @@ defmodule DealAgentWeb.DispatchFlowTest do
            }) =~ "Enter a valid counter total"
 
     assert Orders.get(order.id).status == "shopping"
+    assert has_element?(view, "input#counter-total-#{order.id}[readonly][value='110.00']")
     view |> form("form[phx-submit='advance']", %{}) |> render_submit()
     token = Phoenix.Token.sign(DealAgentWeb.Endpoint, "customer-order", order.id)
     {:ok, tracking, _} = live(conn, "/orders/#{token}")

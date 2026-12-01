@@ -328,10 +328,21 @@ defmodule DealAgentWeb.RiderLive do
             <p :if={not DealAgent.Fulfillment.complete?(order.items)} role="status">
               Before going to the counter, mark every purchased item collected. Unavailable items need customer approval for removal. At least one item must be collected.
             </p>
-            <p>
-              Calculated counter total: KES {DealAgentWeb.OrderLive.money(
-                DealAgent.Fulfillment.subtotal(order.items)
-              )}. This is calculated automatically from the completed basket.
+            <label for={"counter-total-#{order.id}"}>
+              Counter total (KES)
+            </label>
+            <input
+              id={"counter-total-#{order.id}"}
+              type="number"
+              name="basket_total"
+              value={DealAgentWeb.OrderLive.money(DealAgent.Fulfillment.subtotal(order.items))}
+              readonly
+              step="0.01"
+              aria-describedby={"counter-total-help-#{order.id}"}
+              class="block rounded border bg-gray-50 p-2"
+            />
+            <p id={"counter-total-help-#{order.id}"}>
+              Filled automatically from your basket. Approved item changes update this amount.
             </p>
             <.button disabled={not DealAgent.Fulfillment.complete?(order.items)}>
               At counter · request payment arrangement
