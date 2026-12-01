@@ -104,15 +104,27 @@ defmodule DealAgentWeb.RiderLive do
 
   defp result({:ok, _}, socket), do: {:noreply, load(socket)}
 
-  defp result(_, socket),
-    do:
-      {:noreply,
-       socket
-       |> load()
-       |> put_flash(
-         :error,
-         "Action could not be completed. Check availability, current status and any required amount."
-       )}
+  defp result({:error, reason}, socket) do
+    message =
+      case reason do
+        :items_incomplete ->
+          "Before requesting the counter total, mark each item collected or get customer approval to remove it. At least one item must be collected."
+
+        :approval_pending ->
+          "Wait for the customer to approve the item change before marking it collected."
+
+        :counter_approval_pending ->
+          "Wait for the customer to approve the counter total before starting delivery."
+
+        %Ecto.Changeset{} ->
+          "Enter a valid counter total between KES 0 and KES 9,999,999,999.99."
+
+        _ ->
+          "Action could not be completed. Refresh the order and check its current status and your availability."
+      end
+
+    {:noreply, socket |> load() |> put_flash(:error, message)}
+  end
 
   def render(assigns) do
     ~H"""
@@ -291,17 +303,23 @@ defmodule DealAgentWeb.RiderLive do
               name="status"
               value="at_counter"
             />
+            <p :if={not DealAgent.Fulfillment.complete?(order.items)} role="status">
+              Before going to the counter, mark every purchased item collected. Unavailable items need customer approval for removal. At least one item must be collected.
+            </p>
             <label>
               Counter total (KES)<input
                 type="number"
                 name="actual_total"
                 min="0"
+                max="9999999999.99"
                 step="0.01"
                 required
                 class="block rounded border"
               />
             </label>
-            <.button>At counter · request payment arrangement</.button>
+            <.button disabled={not DealAgent.Fulfillment.complete?(order.items)}>
+              At counter · request payment arrangement
+            </.button>
           </form>
           <div :if={order.status == "at_counter"}>
             <p>

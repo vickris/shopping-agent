@@ -27,6 +27,17 @@ defmodule DealAgentWeb.DispatchFlowTest do
     assert render(view) =~ "Nairobi home"
     view |> element("button[phx-value-status='shopping']") |> render_click()
 
+    assert has_element?(view, "form[phx-submit='advance'] button[disabled]")
+    assert render(view) =~ "mark every purchased item collected"
+
+    assert render_submit(view, "advance", %{
+             "order_id" => order.id,
+             "status" => "at_counter",
+             "actual_total" => "110"
+           }) =~ "Before requesting the counter total"
+
+    assert Orders.get(order.id).status == "shopping"
+
     view
     |> form("form[phx-submit='item']", name: "Alternative milk", price: "110")
     |> render_submit()
@@ -38,11 +49,26 @@ defmodule DealAgentWeb.DispatchFlowTest do
     send(view.pid, :refresh)
     render(view)
     view |> element("button[phx-value-action='collect']") |> render_click()
+
+    refute has_element?(view, "form[phx-submit='advance'] button[disabled]")
+
+    assert render_submit(view, "advance", %{
+             "order_id" => order.id,
+             "status" => "at_counter",
+             "actual_total" => "-1"
+           }) =~ "Enter a valid counter total"
+
+    assert Orders.get(order.id).status == "shopping"
     view |> form("form[phx-submit='advance']", actual_total: "110") |> render_submit()
     token = Phoenix.Token.sign(DealAgentWeb.Endpoint, "customer-order", order.id)
     {:ok, tracking, _} = live(conn, "/orders/#{token}")
     assert has_element?(tracking, "#order-status", "At counter")
     assert render(tracking) =~ "110"
+
+    assert view |> element("button[phx-value-status='out_for_delivery']") |> render_click() =~
+             "Wait for the customer to approve the counter total"
+
+    assert Orders.get(order.id).status == "at_counter"
     tracking |> element("button[phx-click='approve-counter']") |> render_click()
     view |> element("button[phx-value-status='out_for_delivery']") |> render_click()
     view |> element("button[phx-value-status='delivered']") |> render_click()
