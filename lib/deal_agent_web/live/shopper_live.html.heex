@@ -157,6 +157,29 @@
           >
             Select / change Naivas store
           </button>
+          <form
+            :if={
+              store.id == "naivas" and @saved_naivas_stores != [] and
+                (@local_browser_enabled or @remote_checkout_enabled)
+            }
+            phx-submit="saved-naivas-store"
+            class="mt-3 space-y-2"
+          >
+            <label for="saved-naivas-store">Saved Naivas stores</label>
+            <select id="saved-naivas-store" name="branch" class="block w-full rounded border p-2">
+              <option :for={branch <- @saved_naivas_stores} value={branch}>{branch}</option>
+            </select>
+            <button
+              type="submit"
+              class="rounded border px-3 py-2 text-sm"
+              phx-disable-with="Verifying saved store…"
+            >
+              Use saved store
+            </button>
+            <p class="text-xs text-gray-600">
+              We verify this branch again before using its prices. Your most recent five stores are remembered on your account.
+            </p>
+          </form>
           <% profile = @delivery_sessions[store.id] %>
           <%= if profile do %>
             <p class="mt-1 text-sm font-medium">

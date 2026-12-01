@@ -133,3 +133,20 @@ for(const engine of [chromium,firefox])test(`Naivas waits for pickup controls re
     label:'GATEWAY MALL SYOKIMAU NAIVAS',branch:'GATEWAY MALL SYOKIMAU NAIVAS',confirmation:'store_pickup'
   });
 },engine));
+
+for(const engine of [chromium,firefox])test(`saved Naivas branch is selected and verified in a fresh session (${engine.name()})`,async()=>withPage(async page=>{
+  const {selectNaivasPickupStore}=await import('./naivas_storefront.mjs');
+  const html=`<button id="location">Nairobi, Kenya</button>
+    <button onclick="document.querySelector('[role=dialog]').hidden=false">Pick at store</button>
+    <div role="dialog" hidden><h2>Nearest Stores</h2>
+      <button id="gateway" aria-pressed="false" onclick="this.setAttribute('aria-pressed','true')"><p>GATEWAY MALL SYOKIMAU NAIVAS</p>Open</button>
+      <button onclick="localStorage.setItem('branch',document.querySelector('#gateway p').textContent);document.querySelector('#location').textContent=localStorage.branch;this.parentElement.hidden=true">Confirm</button>
+      <button onclick="this.parentElement.hidden=true">Close</button></div>
+    <script>if(localStorage.branch){document.querySelector('#location').textContent=localStorage.branch;document.querySelector('#gateway').setAttribute('aria-pressed','true')}</script>`;
+  await page.route('https://www.naivas.online/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.goto('https://www.naivas.online/');
+  await selectNaivasPickupStore(page,'GATEWAY MALL SYOKIMAU NAIVAS');
+  assert.deepEqual(await confirmLocation(page,'naivas','Naivas pickup store',undefined,url=>page.goto(url)),{
+    label:'GATEWAY MALL SYOKIMAU NAIVAS',branch:'GATEWAY MALL SYOKIMAU NAIVAS',confirmation:'store_pickup'
+  });
+},engine));

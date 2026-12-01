@@ -1,5 +1,5 @@
 import {loadCarrefourImages} from './carrefour_images.mjs';
-import {waitForNaivasSearch} from './naivas_storefront.mjs';
+import {waitForNaivasSearch,selectNaivasPickupStore} from './naivas_storefront.mjs';
 // One temporary guest session per shopper/store. State never leaves this process.
 import readline from 'node:readline';
 import {remoteCheckout} from './remote_checkout.mjs';
@@ -218,7 +218,19 @@ try {
   }
   try { initialIdentity=await identity(true); } catch {}
   if(onSetup)await onSetup(page);
-  if(point) {
+  if(setup.store==='naivas' && setup.preferred_branch) {
+    try {
+      emit({type:'setup',status:'opening',message:'Selecting your saved Naivas store and verifying it…'});
+      await selectNaivasPickupStore(page,setup.preferred_branch);
+      const {confirmation,...identity}=await confirmLocation(page,'naivas',setup.area,initialIdentity,navigate);
+      if(identity.branch!==setup.preferred_branch)throw Error('location_not_saved');
+      confirmed=identity;
+      emit({type:'confirmed',location:{area:setup.area,...identity,confirmation}});
+    } catch {
+      if(!setup.remote_checkout)await showWindow();
+      emit({type:'setup',status:'awaiting_input',message:'Your saved Naivas store could not be verified. Select or change the branch in the Naivas window, then confirm it here.'});
+    }
+  } else if(point) {
     await locateAutomatically();
   } else {
   if(!setup.remote_checkout)await showWindow();

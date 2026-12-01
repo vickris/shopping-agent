@@ -71,6 +71,10 @@ defmodule DealAgentWeb.ShopperLive do
          not Application.get_env(:deal_agent, :remote_checkout_enabled, false)
      )
      |> assign(:store_settings_open, false)
+     |> assign(
+       :saved_naivas_stores,
+       DealAgent.Accounts.StorePreferences.naivas(socket.assigns.current_customer)
+     )
      |> assign(:naivas_address_choices, %{})
      |> assign(:pending_address_store, nil)
      |> assign(:remote_store, nil)
@@ -131,17 +135,37 @@ defmodule DealAgentWeb.ShopperLive do
 
   defp load_reorder(socket, _), do: socket
 
-  defp order_defaults(socket) do
+  defp order_defaults(socket, store) do
     source = socket.assigns.reorder_source
     customer = socket.assigns.current_customer
 
     %{
+      "branch_id" => preferred_naivas_pickup(socket, store),
       "customer_name" => (source && source.customer_name) || (customer && customer.name) || "",
       "phone" => (source && source.phone) || (customer && customer.phone) || "",
       "address" => (source && source.address) || "",
       "instructions" => (source && source.instructions) || ""
     }
   end
+
+  defp preferred_naivas_pickup(socket, "naivas") do
+    profile = socket.assigns.delivery_sessions["naivas"]
+
+    name =
+      (profile && profile.status == "confirmed" && Map.get(profile, :branch)) ||
+        List.first(socket.assigns.saved_naivas_stores)
+
+    branch =
+      name &&
+        Enum.find(
+          DealAgent.Dispatch.Matching.branches("naivas"),
+          &(String.downcase(String.trim(&1.name)) == String.downcase(String.trim(name)))
+        )
+
+    branch && branch.id
+  end
+
+  defp preferred_naivas_pickup(_, _), do: nil
 
   defp draft_request_key(token) do
     {:ok, id} = Phoenix.Token.verify(DealAgentWeb.Endpoint, "order-draft", token, max_age: 1800)
@@ -195,7 +219,7 @@ defmodule DealAgentWeb.ShopperLive do
        assign(socket,
          order_plan: plan,
          order_request_key: Ecto.UUID.generate(),
-         order_form: to_form(order_defaults(socket), as: :order)
+         order_form: to_form(order_defaults(socket, plan.store), as: :order)
        )}
     else
       _ ->
@@ -386,57 +410,13 @@ defmodule DealAgentWeb.ShopperLive do
     end
   end
 
-  def handle_event("naivas-store", _, socket) do
-    if socket.assigns.local_browser_enabled or socket.assigns.remote_checkout_enabled do
-      store = store_for(%{"store" => "naivas"})
-      profile = socket.assigns.delivery_sessions["naivas"]
-      if profile, do: DeliverySessions.command(self(), profile.id, "close")
-
-      socket =
-        socket
-        |> invalidate_store(store)
-        |> assign(:delivery_sessions, Map.delete(socket.assigns.delivery_sessions, "naivas"))
-
-      case DeliverySessions.start(self(), "naivas", "Naivas pickup store") do
-        {:ok, id} ->
-          profile = %{
-            id: id,
-            status: "opening",
-            area: "Naivas pickup store",
-            label: nil,
-            source: :manual_store,
-            message:
-              "Choose Pick at store, select a branch and confirm it on Naivas, then confirm here."
-          }
-
-          {:noreply,
-           socket
-           |> assign(
-             :delivery_sessions,
-             Map.put(socket.assigns.delivery_sessions, "naivas", profile)
-           )
-           |> assign(
-             :pending_address_store,
-             if(socket.assigns.remote_checkout_enabled, do: "naivas")
-           )}
-
-        _ ->
-          {:noreply,
-           put_flash(
-             socket,
-             :error,
-             "Naivas store setup could not start. Close its existing window and try again."
-           )}
-      end
-    else
-      {:noreply,
-       put_flash(
-         socket,
-         :error,
-         "Naivas store selection needs the local store window or embedded store view enabled."
-       )}
-    end
+  def handle_event("saved-naivas-store", %{"branch" => branch}, socket) do
+    if branch in DealAgent.Accounts.StorePreferences.naivas(socket.assigns.current_customer),
+      do: open_naivas_store(socket, branch),
+      else: {:noreply, put_flash(socket, :error, "Choose a Naivas store saved on your account.")}
   end
+
+  def handle_event("naivas-store", _, socket), do: open_naivas_store(socket, nil)
 
   def handle_event("naivas-address", _, %{assigns: %{remote_checkout_enabled: true}} = socket) do
     case socket.assigns.delivery_sessions["naivas"] do
@@ -1164,7 +1144,9 @@ defmodule DealAgentWeb.ShopperLive do
 
         socket =
           if socket.assigns.pending_address_store == store_id and
-               event["type"] in ["setup", "confirmed"] and event["status"] != "opening" do
+               event["type"] in ["setup", "confirmed"] and event["status"] != "opening" and
+               not (event["type"] == "confirmed" and store_id == "naivas" and
+                      get_in(event, ["location", "confirmation"]) == "store_pickup") do
             send(self(), {:show_delivery_address, store_id, id})
             assign(socket, :pending_address_store, nil)
           else
@@ -1254,6 +1236,27 @@ defmodule DealAgentWeb.ShopperLive do
                 :delivery_sessions,
                 Map.put(socket.assigns.delivery_sessions, store_id, updated)
               )
+
+            socket =
+              if store_id == "naivas" and location["confirmation"] == "store_pickup" do
+                DealAgent.Accounts.StorePreferences.remember_naivas(
+                  socket.assigns.current_customer,
+                  location["branch"] || location["label"]
+                )
+
+                assign(
+                  socket,
+                  :saved_naivas_stores,
+                  DealAgent.Accounts.StorePreferences.naivas(socket.assigns.current_customer)
+                )
+              else
+                socket
+              end
+
+            socket =
+              if store_id == "naivas" and location["confirmation"] == "store_pickup",
+                do: assign(socket, :pending_address_store, nil),
+                else: socket
 
             socket = location_progress(socket)
 
@@ -1384,6 +1387,58 @@ defmodule DealAgentWeb.ShopperLive do
 
       _ ->
         {:noreply, socket}
+    end
+  end
+
+  defp open_naivas_store(socket, preferred_branch) do
+    if socket.assigns.local_browser_enabled or socket.assigns.remote_checkout_enabled do
+      store = store_for(%{"store" => "naivas"})
+      profile = socket.assigns.delivery_sessions["naivas"]
+      if profile, do: DeliverySessions.command(self(), profile.id, "close")
+
+      socket =
+        socket
+        |> invalidate_store(store)
+        |> assign(:delivery_sessions, Map.delete(socket.assigns.delivery_sessions, "naivas"))
+
+      case DeliverySessions.start(self(), "naivas", "Naivas pickup store", nil, preferred_branch) do
+        {:ok, id} ->
+          profile = %{
+            id: id,
+            status: "opening",
+            area: "Naivas pickup store",
+            label: nil,
+            source: :manual_store,
+            message:
+              "Choose Pick at store, select a branch and confirm it on Naivas, then confirm here."
+          }
+
+          {:noreply,
+           socket
+           |> assign(
+             :delivery_sessions,
+             Map.put(socket.assigns.delivery_sessions, "naivas", profile)
+           )
+           |> assign(
+             :pending_address_store,
+             if(socket.assigns.remote_checkout_enabled, do: "naivas")
+           )}
+
+        _ ->
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "Naivas store setup could not start. Close its existing window and try again."
+           )}
+      end
+    else
+      {:noreply,
+       put_flash(
+         socket,
+         :error,
+         "Naivas store selection needs the local store window or embedded store view enabled."
+       )}
     end
   end
 

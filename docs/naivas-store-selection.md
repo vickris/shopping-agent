@@ -27,3 +27,19 @@ navigation is rejected. The existing address-based flow remains supported.
 The generic Nairobi label or the picker's default highlighted item alone is not
 accepted as proof of a confirmed pickup branch. Cookies and store state remain
 inside the temporary supermarket browser session.
+
+
+## Reuse a saved store
+
+When signed in, confirming a Naivas pickup store saves its public branch name on
+your account. The five most recent distinct stores appear under **Saved Naivas
+stores** in the Naivas settings card on future visits. Choose a branch and click
+**Use saved store** to select and verify it in a fresh retailer session. If Naivas
+cannot find or retain that branch, select it manually and confirm again.
+
+Saved preferences do not count as an active location confirmation. Retailer
+cookies and sessions are never persisted. At order review, a saved branch is
+preselected only when its name exactly matches a configured dispatch branch;
+otherwise choose the pickup branch explicitly. Anonymous visits do not save stores.
+
+Deployments must run database migrations before serving the updated application.

@@ -108,3 +108,25 @@ export async function selectModernNaivasLocation(page,point,navigate,step) {
   if(retained.label!==selected.label)throw Error('location_not_saved');
   return {...retained,confirmation:'geolocation'};
 }
+
+// Reapply a saved public branch name in a fresh temporary retailer session.
+// A preference alone is never accepted as proof of the current store identity.
+export async function selectNaivasPickupStore(page, branch) {
+  if(typeof branch!=='string' || !branch.trim() || branch.length>200)throw Error('invalid_saved_store');
+  const pickup=page.getByRole('button',{name:'Pick at store',exact:true}).filter({visible:true}).first();
+  await pickup.waitFor({state:'visible',timeout:15000});
+  const dialog=page.getByRole('dialog').filter({hasText:'Nearest Stores'});
+  for(let attempt=0;attempt<3 && !await dialog.isVisible();attempt++) {
+    await pickup.click();
+    await dialog.waitFor({state:'visible',timeout:3000}).catch(()=>{});
+  }
+  await dialog.waitFor({state:'visible',timeout:10000});
+  const search=dialog.getByRole('textbox',{name:'Search for an area, street or building',exact:true});
+  if(await search.count())await search.fill(branch);
+  const option=dialog.getByRole('button').filter({has:page.getByText(branch,{exact:true})});
+  await option.waitFor({state:'visible',timeout:15000});
+  await option.click();
+  await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
+  await dialog.waitFor({state:'hidden',timeout:15000});
+  await page.getByRole('button',{name:branch,exact:true}).waitFor({state:'visible',timeout:15000});
+}

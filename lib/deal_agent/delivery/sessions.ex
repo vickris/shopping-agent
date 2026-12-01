@@ -5,10 +5,20 @@ defmodule DealAgent.Delivery.Sessions do
   @stores ~w(carrefour quickmart naivas foodplus)
   def start_link(_), do: GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
 
-  def start(owner, store, area, coordinates \\ nil) when store in @stores and is_binary(area) do
+  def start(owner, store, area, coordinates \\ nil, preferred_branch \\ nil)
+      when store in @stores and is_binary(area) do
     with {:ok, point} <- DealAgent.Delivery.Coordinates.normalize(coordinates) do
       ensure_started()
-      GenServer.call(__MODULE__, {:start, owner, store, String.trim(area), point})
+
+      if is_nil(preferred_branch) or
+           (store == "naivas" and is_binary(preferred_branch) and
+              String.length(preferred_branch) in 1..200),
+         do:
+           GenServer.call(
+             __MODULE__,
+             {:start, owner, store, String.trim(area), point, preferred_branch}
+           ),
+         else: {:error, :invalid_store}
     end
   end
 
@@ -32,7 +42,7 @@ defmodule DealAgent.Delivery.Sessions do
   def init(state), do: {:ok, state}
 
   @impl true
-  def handle_call({:start, owner, store, area, point}, _, sessions) do
+  def handle_call({:start, owner, store, area, point, preferred_branch}, _, sessions) do
     cond do
       area == "" or String.length(area) > 200 ->
         {:reply, {:error, :invalid_area}, sessions}
@@ -57,6 +67,7 @@ defmodule DealAgent.Delivery.Sessions do
                 store: store,
                 area: area,
                 coordinates: point,
+                preferred_branch: preferred_branch,
                 remote_checkout: Application.get_env(:deal_agent, :remote_checkout_enabled, false)
               }) <> "\n"
             )
