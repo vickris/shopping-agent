@@ -181,6 +181,18 @@
             </p>
           </form>
           <% profile = @delivery_sessions[store.id] %>
+          <p
+            :if={profile && profile.status == "confirmed" && Map.get(profile, :pickup_branch_id)}
+            class="mt-2 text-sm text-green-800"
+          >
+            Supermarket pickup location saved for nearby rider search.
+          </p>
+          <p
+            :if={profile && profile.status == "confirmed" && !Map.get(profile, :pickup_branch_id)}
+            class="mt-2 text-sm text-amber-800"
+          >
+            Store selected, but its pickup coordinates are not available yet. Rider search cannot start until the supermarket location is verified.
+          </p>
           <%= if profile do %>
             <p class="mt-1 text-sm font-medium">
               {profile.area} · {cond do
@@ -907,8 +919,17 @@
     phx-submit="place-order"
     class="my-6 max-w-lg space-y-4"
   >
+    <p :if={@order_plan[:pickup_branch_id]} id="automatic-pickup">
+      Pickup store confirmed. We will find an available rider within 5 km of this supermarket.
+    </p>
+    <p :if={!@order_plan[:pickup_branch_id]} id="pickup-location-pending" class="text-amber-800">
+      Pickup coordinates are not confirmed yet. Confirm your supermarket store in location settings. Rider search starts once its location is available.
+    </p>
     <.input
-      :if={DealAgent.Dispatch.Matching.branches(@order_plan.store) != []}
+      :if={
+        !@order_plan[:pickup_branch_id] and
+          DealAgent.Dispatch.Matching.branches(@order_plan.store) != []
+      }
       field={@order_form[:branch_id]}
       label="Pickup branch"
       type="select"

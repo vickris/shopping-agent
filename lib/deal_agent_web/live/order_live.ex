@@ -181,8 +181,11 @@ defmodule DealAgentWeb.OrderLive do
           Delivery point confirmed. Reconfirm only if the delivery point has changed.
         </p>
       </section>
-      <p :if={@order.status == "awaiting_rider"}>
-        Your order is in the dispatch queue. An available rider can accept it.
+      <p :if={@order.status == "awaiting_rider" and @order.branch_id}>
+        Searching for an available rider within 5 km of your supermarket. We keep checking as riders go online.
+      </p>
+      <p :if={@order.status == "awaiting_rider" and is_nil(@order.branch_id)} id="pickup-pending">
+        Your order is saved. Rider search is waiting for the supermarket pickup location to be confirmed.
       </p>
       <p :if={@order.rider}>Rider: {@order.rider}</p>
       <p>Supermarket: {@order.store}</p>

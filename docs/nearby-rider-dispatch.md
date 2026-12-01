@@ -3,6 +3,30 @@
 > app sign-in, foreground GPS, sound alerts and iPhone setup. The historical
 > checkpoint notes below describe the earlier web-only implementation.
 
+## Automatic branch catalogue
+
+Confirming a supermarket store now attempts to read that branch's physical
+coordinates from the retailer, then saves the branch in a shared catalogue.
+Naivas uses its inventory-source endpoint and exact branch-name matching.
+Other storefronts can supply exact-name Store/LocalBusiness JSON-LD coordinates.
+Customer addresses and GPS never populate pickup branches. Missing, ambiguous,
+invalid or unavailable retailer data stays unconfirmed for dispatch and is shown
+in store settings and order review; no approximate customer point is substituted.
+
+Once captured, the confirmed branch is attached to the server-owned order review
+and survives sign-in drafts. Customers do not re-enter coordinates or select a
+second pickup branch. New orders with that branch enter the five-second dispatch
+loop automatically. Operations displays the catalogue and acquisition source.
+Repeated observations update learned records, and retailer IDs prevent duplicate
+branches after renaming. Existing manually configured points remain authoritative.
+
+This does not backfill older orders: they did not persist which supermarket
+branch was selected, so assigning them automatically would guess the pickup.
+Deploy and run migrations, then confirm the supermarket store and place a new
+order to test automatic dispatch. Naivas's live coordinate response still needs
+verification in a successful retailer session; its standalone API request returned
+an error during development. Browser fixtures cover the integration contract.
+
 # Nearby rider dispatch — checkpoint 1
 
 The dispatch backend supports real pickup branches, rider location updates,

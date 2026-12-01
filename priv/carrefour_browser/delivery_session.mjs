@@ -1,3 +1,4 @@
+import {discoverPickup} from './pickup_location.mjs';
 import {loadCarrefourImages} from './carrefour_images.mjs';
 import {waitForNaivasSearch,selectNaivasPickupStore} from './naivas_storefront.mjs';
 // One temporary guest session per shopper/store. State never leaves this process.
@@ -68,6 +69,11 @@ async function navigate(url) {
   const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
   if(!response?.ok())throw Object.assign(Error('store_unavailable'),{httpStatus:response?.status()});
 }
+async function emitConfirmation(location) {
+  const pickup = await discoverPickup(page, setup.store, location).catch(() => null);
+  await assertLocation();
+  emit({type:'confirmed', location:{...location, ...(pickup ? {pickup} : {})}});
+}
 const identity = (ignoreDialog = false) => readLocation(page, setup.store, {ignoreDialog});
 async function assertLocation() {
   if(!confirmed)throw Error('location_unconfirmed');
@@ -93,7 +99,7 @@ async function locateAutomatically(reload=false) {
       }
       const {confirmation,...identity}=await selectAutomaticLocation(page,setup.store,setup.coordinates,navigate,stage=>emit({type:'setup',status:'opening',stage,message:locationProgress(stage)}));
       confirmed=identity;
-      emit({type:'confirmed',location:{area:setup.area,...identity,confirmation}});
+      await emitConfirmation({area:setup.area,...identity,confirmation});
       return;
     } catch(error) {
       failure=locationFailure(setup.store,error);
@@ -151,7 +157,7 @@ input.on('line',async line=>{
       const selected=await confirmLocation(page,setup.store,setup.area,initialIdentity,navigate);
       const {confirmation,...identity}=selected;
       confirmed=identity;
-      emit({type:'confirmed',location:{area:setup.area,...confirmed,...(confirmation?{confirmation}: {})}});
+      await emitConfirmation({area:setup.area,...confirmed,...(confirmation?{confirmation}: {})});
     } else if(message.action==='search') {
       // A moved/expired location never falls back to the default area.
       await assertLocation();
@@ -225,7 +231,7 @@ try {
       const {confirmation,...identity}=await confirmLocation(page,'naivas',setup.area,initialIdentity,navigate);
       if(identity.branch!==setup.preferred_branch)throw Error('location_not_saved');
       confirmed=identity;
-      emit({type:'confirmed',location:{area:setup.area,...identity,confirmation}});
+      await emitConfirmation({area:setup.area,...identity,confirmation});
     } catch {
       if(!setup.remote_checkout)await showWindow();
       emit({type:'setup',status:'awaiting_input',message:'Your saved Naivas store could not be verified. Select or change the branch in the Naivas window, then confirm it here.'});

@@ -140,7 +140,7 @@ defmodule DealAgentWeb.ShopperLive do
     customer = socket.assigns.current_customer
 
     %{
-      "branch_id" => preferred_naivas_pickup(socket, store),
+      "branch_id" => confirmed_pickup(socket, store),
       "customer_name" => (source && source.customer_name) || (customer && customer.name) || "",
       "phone" => (source && source.phone) || (customer && customer.phone) || "",
       "address" => (source && source.address) || "",
@@ -148,24 +148,19 @@ defmodule DealAgentWeb.ShopperLive do
     }
   end
 
-  defp preferred_naivas_pickup(socket, "naivas") do
-    profile = socket.assigns.delivery_sessions["naivas"]
+  defp confirmed_pickup(socket, store) do
+    case socket.assigns.delivery_sessions[store] do
+      %{status: "confirmed", pickup_branch_id: id} when is_binary(id) ->
+        id
 
-    name =
-      (profile && profile.status == "confirmed" && Map.get(profile, :branch)) ||
-        List.first(socket.assigns.saved_naivas_stores)
+      %{status: "confirmed", branch: name} ->
+        branch = DealAgent.Dispatch.Catalogue.find(store, name)
+        branch && branch.id
 
-    branch =
-      name &&
-        Enum.find(
-          DealAgent.Dispatch.Matching.branches("naivas"),
-          &(String.downcase(String.trim(&1.name)) == String.downcase(String.trim(name)))
-        )
-
-    branch && branch.id
+      _ ->
+        nil
+    end
   end
-
-  defp preferred_naivas_pickup(_, _), do: nil
 
   defp draft_request_key(token) do
     {:ok, id} = Phoenix.Token.verify(DealAgentWeb.Endpoint, "order-draft", token, max_age: 1800)
@@ -217,7 +212,7 @@ defmodule DealAgentWeb.ShopperLive do
            ) do
       {:noreply,
        assign(socket,
-         order_plan: plan,
+         order_plan: Map.put(plan, :pickup_branch_id, confirmed_pickup(socket, plan.store)),
          order_request_key: Ecto.UUID.generate(),
          order_form: to_form(order_defaults(socket, plan.store), as: :order)
        )}
@@ -1229,6 +1224,14 @@ defmodule DealAgentWeb.ShopperLive do
               |> Map.put(:confirmation, location["confirmation"])
               |> Map.put(:branch_id, location["branch_id"])
               |> Map.put(:branch, location["branch"])
+
+            pickup_branch =
+              case DealAgent.Dispatch.Catalogue.remember(store_id, location["pickup"]) do
+                {:ok, branch} -> branch
+                _ -> DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
+              end
+
+            updated = Map.put(updated, :pickup_branch_id, pickup_branch && pickup_branch.id)
 
             socket =
               assign(

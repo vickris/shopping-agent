@@ -43,6 +43,11 @@ defmodule DealAgentWeb.OperationsLive do
       assign(socket,
         orders: Orders.list(),
         riders: Dispatch.riders(),
+        branches:
+          Enum.flat_map(
+            ~w(carrefour quickmart naivas foodplus),
+            &DealAgent.Dispatch.Matching.branches/1
+          ),
         rider_form: to_form(%{}, as: :rider)
       )
 
@@ -100,8 +105,21 @@ defmodule DealAgentWeb.OperationsLive do
     <main class="mx-auto max-w-5xl p-6 space-y-6">
       <h1 class="text-3xl font-bold">Delivery operations</h1>
       <p>
-        Orders appear on available riders’ private boards immediately. Riders accept one active order at a time. This board refreshes every five seconds.
+        Orders with a confirmed supermarket pickup location are offered to available riders within 5 km. Waiting orders are checked every five seconds, including when a rider goes online later.
       </p>
+      <section id="branch-catalogue" class="rounded border p-4 space-y-2">
+        <h2 class="text-xl font-semibold">Supermarket branch catalogue</h2>
+        <p>Confirmed supermarket locations are saved automatically as customers select stores.</p>
+        <p :if={@branches == []}>No branch coordinates saved yet.</p>
+        <p :for={branch <- @branches}>
+          {branch.store} · {branch.name} · {branch.latitude}, {branch.longitude} · {if branch.coordinate_source ==
+                                                                                         "supermarket",
+                                                                                       do:
+                                                                                         "Learned from supermarket",
+                                                                                       else:
+                                                                                         "Configured by operations"}
+        </p>
+      </section>
       <form phx-submit="create-branch" class="rounded border p-4 space-y-3">
         <h2>Add pickup branch</h2>
         <select name="store">
@@ -160,6 +178,9 @@ defmodule DealAgentWeb.OperationsLive do
           </select>
           <.button>Find nearby rider</.button>
         </form>
+        <p :if={order.status == "awaiting_rider" and is_nil(order.branch_id)} class="text-amber-800">
+          Rider search is waiting for this order's supermarket pickup location.
+        </p>
         <h2 class="font-semibold">
           {order.store} · {DealAgentWeb.OrderLive.status_label(order.status)}
         </h2>

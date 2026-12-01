@@ -59,6 +59,32 @@ defmodule DealAgentWeb.NaivasStoreSelectionTest do
 
     wait(fn -> has_element?(view, "#naivas-delivery", "Location confirmed") end)
     assert has_element?(view, "#naivas-delivery", "GATEWAY MALL SYOKIMAU NAIVAS")
+    assert [branch] = DealAgent.Dispatch.Matching.branches("naivas")
+    assert branch.name == "GATEWAY MALL SYOKIMAU NAIVAS"
+    assert branch.latitude == -1.36
+    assert branch.longitude == 36.92
+    view |> form("#chat-form", chat: %{message: "1 litre of milk"}) |> render_submit()
+    render_async(view, 2000)
+    render_async(view, 2000)
+    view |> element("[phx-value-product-id='naivas-milk']") |> render_click()
+
+    view
+    |> element("button[phx-click='review-order'][phx-value-store='naivas']")
+    |> render_click()
+
+    assert has_element?(view, "#automatic-pickup")
+    refute has_element?(view, "select[name='order[branch_id]']")
+
+    result =
+      view
+      |> form("#place-order-form",
+        order: %{customer_name: "Chris", phone: "0700000000", address: "Test delivery address"}
+      )
+      |> render_submit()
+
+    assert {:error, {:redirect, _}} = result
+    assert [order] = DealAgent.Orders.list()
+    assert order.branch_id == branch.id
     {:ok, fresh, _} = live(conn, "/")
     assert has_element?(fresh, "#saved-naivas-store option", "GATEWAY MALL SYOKIMAU NAIVAS")
     refute has_element?(fresh, "#naivas-delivery", "Location confirmed")
