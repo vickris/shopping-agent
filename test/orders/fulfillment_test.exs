@@ -58,11 +58,18 @@ defmodule DealAgent.FulfillmentTest do
     assert {:error, :stale_proposal} = Fulfillment.decide(o.id, 0, "old-proposal", "approve")
     assert {:ok, approved} = Fulfillment.decide(o.id, 0, proposal, "approve")
     assert hd(approved.items)["name"] == "Other milk"
+    assert Decimal.equal?(Fulfillment.subtotal(proposed.items), "260")
+    assert Decimal.equal?(Fulfillment.subtotal(approved.items), "280")
+    assert Decimal.equal?(Fulfillment.collected_subtotal(approved.items), "0")
     assert {:ok, _} = Fulfillment.update_item(o.id, r.id, 0, "collect")
     assert {:ok, proposed} = Fulfillment.update_item(o.id, r.id, 1, "unavailable")
     proposal = Enum.at(proposed.items, 1)["proposal"]["id"]
-    assert {:ok, _} = Fulfillment.decide(o.id, 1, proposal, "approve")
-    assert {:ok, counter} = Dispatch.advance(o.id, r.id, "at_counter", %{"actual_total" => "220"})
+    assert {:ok, omitted} = Fulfillment.decide(o.id, 1, proposal, "approve")
+    assert Decimal.equal?(Fulfillment.line_subtotal(Enum.at(omitted.items, 1)), "0")
+    assert Decimal.equal?(Fulfillment.subtotal(omitted.items), "220")
+    assert Decimal.equal?(Fulfillment.collected_subtotal(omitted.items), "220")
+    assert {:ok, counter} = Dispatch.advance(o.id, r.id, "at_counter", %{})
+    assert Decimal.equal?(counter.actual_total, "220")
 
     assert {:error, :counter_approval_pending} =
              Dispatch.advance(o.id, r.id, "out_for_delivery", %{})

@@ -105,6 +105,17 @@ defmodule DealAgent.Fulfillment do
     end)
   end
 
+  def line_subtotal(%{"fulfillment" => "omitted"}), do: Decimal.new("0.00")
+
+  def line_subtotal(item),
+    do: Decimal.mult(Decimal.new(item["expected_price"]), Decimal.new(item["packs"]))
+
+  def subtotal(items),
+    do: Enum.reduce(items, Decimal.new("0.00"), &Decimal.add(line_subtotal(&1), &2))
+
+  def collected_subtotal(items),
+    do: items |> Enum.filter(&(&1["fulfillment"] == "collected")) |> subtotal()
+
   def complete?(items),
     do:
       Enum.all?(items, &(&1["fulfillment"] in ["collected", "omitted"])) and

@@ -164,6 +164,16 @@ defmodule DealAgent.Orders do
           do: Map.merge(changes, %{rider: nil, rider_id: nil}),
           else: changes
 
+      attrs =
+        if target == "at_counter",
+          do:
+            Map.put_new(
+              attrs,
+              "actual_total",
+              Decimal.to_string(DealAgent.Fulfillment.subtotal(order.items), :normal)
+            ),
+          else: attrs
+
       cs = Ecto.Changeset.change(order, changes)
 
       cs =

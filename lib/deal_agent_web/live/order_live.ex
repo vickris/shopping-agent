@@ -107,8 +107,12 @@ defmodule DealAgentWeb.OrderLive do
       </p>
       <p :if={@order.rider}>Rider: {@order.rider}</p>
       <p>Supermarket: {@order.store}</p>
+      <p id="current-basket-subtotal">
+        Current basket subtotal: KES {money(DealAgent.Fulfillment.subtotal(@order.items))}
+      </p>
       <div :for={{item, index} <- Enum.with_index(@order.items)} class="rounded border p-3 space-y-2">
         <p>{item["packs"]} × {item["name"]} · {item["fulfillment"] || "pending"}</p>
+        <p>Line subtotal: KES {money(DealAgent.Fulfillment.line_subtotal(item))}</p>
         <div :if={item["proposal"]}>
           <p :if={item["proposal"]["kind"] == "omit"}>
             This item is unavailable. Remove it from your order?

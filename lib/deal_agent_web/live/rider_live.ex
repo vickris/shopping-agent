@@ -228,6 +228,23 @@ defmodule DealAgentWeb.RiderLive do
           <p>Deliver to: {order.address}</p>
           <p>{order.instructions}</p>
           <div
+            id={"rider-basket-totals-#{order.id}"}
+            class="rounded bg-blue-50 p-3 space-y-2"
+            aria-live="polite"
+          >
+            <p>
+              Current basket subtotal: KES {DealAgentWeb.OrderLive.money(
+                DealAgent.Fulfillment.subtotal(order.items)
+              )}
+            </p>
+            <p>
+              Collected subtotal: KES {DealAgentWeb.OrderLive.money(
+                DealAgent.Fulfillment.collected_subtotal(order.items)
+              )}
+            </p>
+            <p>Approved removals are excluded. Replacement prices apply after customer approval.</p>
+          </div>
+          <div
             :for={{item, index} <- Enum.with_index(order.items)}
             class="rounded border p-3 space-y-2"
           >
@@ -235,6 +252,11 @@ defmodule DealAgentWeb.RiderLive do
               {item["packs"]} × {item["name"]} · KES {item["expected_price"]} per pack · {item[
                 "fulfillment"
               ] || "pending"}
+            </p>
+            <p>
+              Line subtotal: KES {DealAgentWeb.OrderLive.money(
+                DealAgent.Fulfillment.line_subtotal(item)
+              )}
             </p>
             <div :if={order.status == "shopping"}>
               <button
@@ -306,17 +328,11 @@ defmodule DealAgentWeb.RiderLive do
             <p :if={not DealAgent.Fulfillment.complete?(order.items)} role="status">
               Before going to the counter, mark every purchased item collected. Unavailable items need customer approval for removal. At least one item must be collected.
             </p>
-            <label>
-              Counter total (KES)<input
-                type="number"
-                name="actual_total"
-                min="0"
-                max="9999999999.99"
-                step="0.01"
-                required
-                class="block rounded border"
-              />
-            </label>
+            <p>
+              Calculated counter total: KES {DealAgentWeb.OrderLive.money(
+                DealAgent.Fulfillment.subtotal(order.items)
+              )}. This is calculated automatically from the completed basket.
+            </p>
             <.button disabled={not DealAgent.Fulfillment.complete?(order.items)}>
               At counter · request payment arrangement
             </.button>

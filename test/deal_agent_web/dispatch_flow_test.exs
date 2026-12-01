@@ -52,6 +52,18 @@ defmodule DealAgentWeb.DispatchFlowTest do
 
     refute has_element?(view, "form[phx-submit='advance'] button[disabled]")
 
+    assert has_element?(
+             view,
+             "#rider-basket-totals-#{order.id}",
+             "Current basket subtotal: KES 110.00"
+           )
+
+    assert has_element?(
+             view,
+             "#rider-basket-totals-#{order.id}",
+             "Collected subtotal: KES 110.00"
+           )
+
     assert render_submit(view, "advance", %{
              "order_id" => order.id,
              "status" => "at_counter",
@@ -59,11 +71,17 @@ defmodule DealAgentWeb.DispatchFlowTest do
            }) =~ "Enter a valid counter total"
 
     assert Orders.get(order.id).status == "shopping"
-    view |> form("form[phx-submit='advance']", actual_total: "110") |> render_submit()
+    view |> form("form[phx-submit='advance']", %{}) |> render_submit()
     token = Phoenix.Token.sign(DealAgentWeb.Endpoint, "customer-order", order.id)
     {:ok, tracking, _} = live(conn, "/orders/#{token}")
     assert has_element?(tracking, "#order-status", "At counter")
     assert render(tracking) =~ "110"
+
+    assert has_element?(
+             tracking,
+             "#current-basket-subtotal",
+             "Current basket subtotal: KES 110.00"
+           )
 
     assert view |> element("button[phx-value-status='out_for_delivery']") |> render_click() =~
              "Wait for the customer to approve the counter total"
