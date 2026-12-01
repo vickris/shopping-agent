@@ -32,6 +32,9 @@ export default function App() {
   const epoch = useRef(0);
   const polling = useRef(false);
   const needsOffline = useRef(true);
+  const deliveryTracking = useRef(false);
+  const deliveryStopPending = useRef(false);
+  const [sharingDelivery, setSharingDelivery] = useState(false);
 
   useEffect(() => {
     setAudioModeAsync({playsInSilentMode: true, shouldPlayInBackground: false}).catch(() => {});
@@ -50,20 +53,24 @@ export default function App() {
   function report(error: unknown) {
     setMessage(error instanceof APIError ? error.message : error instanceof Error && error.message.startsWith('Location') ? error.message : 'Connection failed. Check your server address and connection.');
     if (error instanceof APIError && error.status === 401) {
-      epoch.current++; online.current = false;
+      epoch.current++; online.current = false; deliveryTracking.current = false; setSharingDelivery(false);
       setSession(null); setRider(null); setOffers([]); setJobs([]);
       SecureStore.deleteItemAsync(STORAGE).catch(() => {});
     }
   }
 
-  async function updateGPS(s: Session, generation: number) {
+  async function updateGPS(s: Session, generation: number, shouldShare = () => true) {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
+      if (deliveryStopPending.current) {
+        await request(s, '/delivery-sharing', 'POST', {enabled: false});
+        deliveryStopPending.current = false;
+      }
       const position = await Promise.race([
         Location.getCurrentPositionAsync({accuracy: Location.Accuracy.High}),
         new Promise<never>((_, reject) => {timeout = setTimeout(() => reject(new Error('Location took too long. Move outdoors and try again.')), 15000);}),
       ]);
-      if (generation !== epoch.current || !active.current) throw new Error('Location sharing paused. Keep the app open.');
+      if (generation !== epoch.current || !active.current || !shouldShare()) throw new Error('Location sharing paused. Keep the app open.');
       if (position.coords.accuracy == null || position.coords.accuracy > 200) throw new Error('Location is too approximate. Enable precise location and try again.');
       await request(s, '/location', 'POST', {latitude: position.coords.latitude, longitude: position.coords.longitude});
       lastGPS.current = Date.now();
@@ -81,21 +88,31 @@ export default function App() {
     if (polling.current || !active.current) return;
     polling.current = true;
     try {
+      if (deliveryStopPending.current) {
+        await request(s, '/delivery-sharing', 'POST', {enabled: false});
+        deliveryStopPending.current = false;
+      }
       if (needsOffline.current) {
         await goOffline(s);
+        await request(s, '/delivery-sharing', 'POST', {enabled: false});
+        deliveryStopPending.current = false;
         if (generation !== epoch.current || !active.current) return;
         needsOffline.current = false;
         setSynced(true);
       }
-      if (online.current && Date.now() - lastGPS.current > 25000) {
-        try {await updateGPS(s, generation);}
-        catch (error) {await goOffline(s).catch(() => {}); throw error;}
+      if ((online.current || deliveryTracking.current) && Date.now() - lastGPS.current > 25000) {
+        try {await updateGPS(s, generation, () => online.current || deliveryTracking.current);}
+        catch (error) {deliveryTracking.current = false; setSharingDelivery(false); await request(s, '/delivery-sharing', 'POST', {enabled: false}).catch(() => {}); await goOffline(s).catch(() => {}); throw error;}
       }
       const me = await request<{rider: Rider; jobs: Job[]}>(s, '/me');
       const result = await request<{offers: Offer[]}>(s, '/offers');
       if (generation !== epoch.current || !active.current) return;
       setRider({...me.rider, available: online.current && me.rider.available});
       setJobs(me.jobs);
+      if (deliveryTracking.current && !me.jobs.some(job => job.status === 'out_for_delivery')) {
+        deliveryTracking.current = false; setSharingDelivery(false);
+        await request(s, '/delivery-sharing', 'POST', {enabled: false});
+      }
       const pending = online.current ? liveOffers(result.offers) : [];
       setOffers(pending);
       if (unannouncedOffers(pending, seen.current).length) {
@@ -120,6 +137,8 @@ export default function App() {
       needsOffline.current = true;
       setSynced(false);
       if (!active.current) {
+        if (deliveryTracking.current) request(session, '/delivery-sharing', 'POST', {enabled: false}).catch(() => {});
+        deliveryTracking.current = false; setSharingDelivery(false);
         setSynced(false);
         goOffline(session).catch(() => {});
         setMessage('You are offline. Keep the app open and go available to receive offers.');
@@ -127,7 +146,7 @@ export default function App() {
         refresh(session, generation);
       }
     });
-    return () => {clearInterval(timer); listener.remove(); epoch.current++; online.current = false;};
+    return () => {clearInterval(timer); listener.remove(); epoch.current++; online.current = false; deliveryTracking.current = false;};
   }, [session]);
 
   async function connect() {
@@ -165,6 +184,32 @@ export default function App() {
     finally {setBusy(false);}
   }
 
+  async function shareDeliveryLocation() {
+    if (!session) return;
+    setBusy(true);
+    try {
+      if (deliveryTracking.current) {
+        deliveryTracking.current = false; deliveryStopPending.current = true; setSharingDelivery(false);
+        await request(session, '/delivery-sharing', 'POST', {enabled: false});
+        deliveryStopPending.current = false;
+        setMessage('Delivery location sharing stopped.');
+        return;
+      }
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') throw new Error('Location permission is needed for delivery arrival updates.');
+      const generation = epoch.current;
+      await updateGPS(session, generation);
+      if (generation !== epoch.current || !active.current) return;
+      await request(session, '/delivery-sharing', 'POST', {enabled: true});
+      if (generation !== epoch.current || !active.current) {
+        await request(session, '/delivery-sharing', 'POST', {enabled: false}); return;
+      }
+      deliveryTracking.current = true; setSharingDelivery(true);
+      setMessage('Sharing delivery location. Keep this app open so the customer receives arrival updates.');
+    } catch (error) {report(error);}
+    finally {setBusy(false);}
+  }
+
   async function reply(offer: Offer, action: 'accept' | 'decline') {
     if (!session) return;
     setBusy(true);
@@ -182,7 +227,7 @@ export default function App() {
     try {
       await request(session, '/mobile/session', 'DELETE');
       await SecureStore.deleteItemAsync(STORAGE);
-      epoch.current++; online.current = false;
+      epoch.current++; online.current = false; deliveryTracking.current = false; setSharingDelivery(false);
       setSession(null); setRider(null); setOffers([]); setJobs([]); setMessage('Signed out.');
     } catch (error) {report(error);}
     finally {setBusy(false);}
@@ -208,7 +253,7 @@ export default function App() {
       <TextInput accessibilityLabel="App sign-in code" value={code} onChangeText={setCode} autoCapitalize="none" autoCorrect={false} secureTextEntry style={styles.input} />
       {button('Connect rider app', connect, false, !ready || busy || code.trim().length !== 43)}
     </> : <>
-      <View style={styles.status}><Text style={styles.heading}>{rider?.available ? '● Available' : '○ Offline'}</Text><Text style={styles.body}>Location is shared only while available and this app is active.</Text></View>
+      <View style={styles.status}><Text style={styles.heading}>{rider?.available ? '● Available' : '○ Offline'}</Text><Text style={styles.body}>Location is shared while available, or while delivery sharing is enabled. Keep the app open.</Text></View>
       {button(rider?.available ? 'Go offline' : 'Go available', availability, false, busy || !rider || !synced)}
       {liveOffers(offers, now).map(offer => <View key={offer.id} style={styles.offer} accessibilityLiveRegion="assertive">
         <Text style={styles.eyebrow}>NEW SHOPPING REQUEST</Text>
@@ -220,6 +265,10 @@ export default function App() {
       </View>)}
       {jobs.map(job => <View key={job.id} style={styles.status}><Text style={styles.heading}>Current job · {job.store}</Text><Text>{job.status.replaceAll('_', ' ')} · {job.id.slice(0, 8)}</Text></View>)}
       {jobs.length === 0 && offers.length === 0 && <Text style={styles.body}>{rider?.available ? 'Waiting for a nearby order. The closest eligible rider receives the first offer.' : 'Go available near a configured pickup branch to start receiving offers.'}</Text>}
+      {jobs.some(job => job.status === 'out_for_delivery') && <>
+        <Text style={styles.body}>Share your location with the delivery service so your customer can see distance and an approximate arrival countdown.</Text>
+        {button(sharingDelivery ? 'Stop sharing delivery location' : 'Share delivery location', shareDeliveryLocation)}
+      </>}
       {button('Open rider dashboard', () => open('/rider/dashboard'), true)}
       {button('Test alert sound', () => {player.seekTo(0).then(() => player.play()).catch(report); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});}, true)}
       {button('Logout', logout, true)}

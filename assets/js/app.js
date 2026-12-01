@@ -24,12 +24,16 @@ import {Notyf} from "notyf"
 import {BrowserCheckout} from "./browser_checkout"
 import {RemoteCheckout} from "./remote_checkout"
 import {BrowserLocation} from "./location"
+import {DeliveryCountdown, DeliveryDestination, RiderDeliveryTracking} from "./delivery_tracking"
 import topbar from "../vendor/topbar"
 
 let csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 let liveSocket = new LiveSocket("/live", Socket, {
   hooks: {
     BrowserLocation,
+    DeliveryCountdown,
+    DeliveryDestination,
+    RiderDeliveryTracking,
     RemoteCheckout,
     BrowserCheckout,
     ProductImage: {

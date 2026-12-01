@@ -84,6 +84,8 @@ defmodule DealAgent.Dispatch do
            ),
          do: Repo.rollback(:rider_unavailable)
 
+      Repo.update!(Ecto.Changeset.change(rider, delivery_tracking_enabled: false))
+
       case Orders.transition(id, "assigned", %{"rider" => rider.name}) do
         {:ok, order} ->
           Repo.update_all(

@@ -64,6 +64,29 @@ defmodule DealAgentWeb.RiderLive do
       else: {:noreply, redirect(socket, to: "/rider/register")}
   end
 
+  def handle_event("rider-delivery-stop", _, socket) do
+    DealAgent.Delivery.Tracking.sharing(socket.assigns.rider, false)
+    {:noreply, load(socket)}
+  end
+
+  def handle_event("rider-delivery-location", attrs, socket) do
+    with true <-
+           Enum.any?(
+             Dispatch.jobs(socket.assigns.rider),
+             &(&1.rider_id == socket.assigns.rider.id and &1.status == "out_for_delivery")
+           ),
+         {:ok, %{accuracy: accuracy}} when accuracy <= 200 <-
+           DealAgent.Delivery.Coordinates.normalize(attrs),
+         {:ok, _} <- DealAgent.Delivery.Tracking.sharing(socket.assigns.rider, true),
+         {:ok, _} <- DealAgent.Dispatch.Matching.location(socket.assigns.rider, attrs) do
+      {:noreply, load(socket)}
+    else
+      _ ->
+        {:noreply,
+         put_flash(socket, :error, "Share a precise location while you have an active delivery.")}
+    end
+  end
+
   def handle_event("update-location", %{"location" => attrs}, socket) do
     case DealAgent.Dispatch.Matching.location(socket.assigns.rider, attrs) do
       {:ok, _} ->
@@ -364,6 +387,21 @@ defmodule DealAgentWeb.RiderLive do
             >
               Purchase confirmed · start delivery
             </button>
+          </div>
+          <div
+            :if={order.status == "out_for_delivery"}
+            id={"rider-delivery-tracking-#{order.id}"}
+            phx-hook="RiderDeliveryTracking"
+            phx-update="ignore"
+            class="space-y-3"
+          >
+            <p>
+              Share your location with our service so this customer can see delivery distance and an approximate arrival countdown. Keep this page open.
+            </p>
+            <button type="button" class="rounded bg-blue-800 p-3 text-white">
+              Share live delivery location
+            </button>
+            <p data-tracking-status role="status">Location sharing is off.</p>
           </div>
           <button
             :if={order.status == "out_for_delivery"}

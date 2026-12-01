@@ -43,12 +43,36 @@ defmodule DealAgentWeb.OrderLive do
 
   defp mount_order(socket, order) do
     if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
-    {:ok, assign(socket, order: order)}
+    {:ok, assign(socket, order: order, tracking: DealAgent.Delivery.Tracking.estimate(order))}
   end
 
   def handle_info(:refresh, socket) do
     Process.send_after(self(), :refresh, 5000)
-    {:noreply, assign(socket, :order, Orders.get(socket.assigns.order.id))}
+    order = Orders.get(socket.assigns.order.id)
+
+    {:noreply,
+     assign(socket, order: order, tracking: DealAgent.Delivery.Tracking.estimate(order))}
+  end
+
+  def handle_event("delivery-destination", attrs, socket) do
+    case DealAgent.Delivery.Tracking.destination(socket.assigns.order.id, attrs) do
+      {:ok, order} ->
+        {:noreply,
+         socket
+         |> assign(order: order, tracking: DealAgent.Delivery.Tracking.estimate(order))
+         |> put_flash(
+           :info,
+           "Delivery point confirmed. Arrival estimates start when your rider leaves the store."
+         )}
+
+      _ ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Use a precise delivery location. Completed or cancelled orders cannot be changed."
+         )}
+    end
   end
 
   def handle_event(
@@ -68,7 +92,10 @@ defmodule DealAgentWeb.OrderLive do
   def handle_event("cancel", _, socket),
     do: result(Orders.cancel_customer(socket.assigns.order.id), socket)
 
-  defp result({:ok, order}, socket), do: {:noreply, assign(socket, :order, order)}
+  defp result({:ok, order}, socket),
+    do:
+      {:noreply,
+       assign(socket, order: order, tracking: DealAgent.Delivery.Tracking.estimate(order))}
 
   defp result(_, socket),
     do:
@@ -102,6 +129,58 @@ defmodule DealAgentWeb.OrderLive do
       </section>
       <h2 class="text-xl font-semibold">Shopping and delivery progress</h2>
       <p id="order-status" class="text-xl font-semibold">{status_label(@order.status)}</p>
+      <section id="delivery-tracking" class="rounded-xl border bg-white p-4 space-y-3">
+        <h2 class="text-xl font-semibold">Delivery arrival</h2>
+        <p :if={@tracking.status == :not_departed}>
+          Your rider has not started delivery yet. The arrival countdown starts after leaving the store.
+        </p>
+        <p :if={@tracking.status == :delivered}>Your delivery is complete.</p>
+        <p :if={@tracking.status == :cancelled}>This order was cancelled.</p>
+        <p :if={@tracking.status == :missing_destination}>
+          Confirm your delivery point below to get an arrival estimate.
+        </p>
+        <p :if={@tracking.status in [:location_unavailable, :location_stale]}>
+          Arrival estimate paused. Waiting for a fresh rider location.
+        </p>
+        <div :if={@tracking.status == :ready}>
+          <p>Rider is approximately {@tracking.distance_km} km away (straight-line distance).</p>
+          <p>
+            Estimated arrival in
+            <strong
+              id={"delivery-countdown-#{@order.id}"}
+              phx-hook="DeliveryCountdown"
+              data-arrival={DateTime.to_unix(@tracking.arrival, :millisecond)}
+              data-now={DateTime.to_unix(@tracking.now, :millisecond)}
+              data-stale={DateTime.to_unix(@tracking.stale_at, :millisecond)}
+            >
+              {div(@tracking.remaining_seconds, 60)} minutes
+            </strong>
+          </p>
+          <p>
+            Approximate estimate using 20 km/h, a road-distance allowance and a two-minute arrival buffer. Traffic is not included; the estimate updates as your rider moves.
+          </p>
+          <p>
+            Rider location last updated {Calendar.strftime(@tracking.updated_at, "%H:%M:%S UTC")}.
+          </p>
+        </div>
+        <div
+          :if={@order.status not in ["delivered", "cancelled"]}
+          id="delivery-destination"
+          phx-hook="DeliveryDestination"
+          phx-update="ignore"
+        >
+          <p>
+            Only use your current location if you are at the delivery address. It is shared with our delivery service to estimate arrival.
+          </p>
+          <button type="button" data-destination-location class="rounded bg-blue-800 p-3 text-white">
+            I am at the delivery address · use my location
+          </button>
+          <p data-location-status role="status"></p>
+        </div>
+        <p :if={not is_nil(@order.delivery_latitude)}>
+          Delivery point confirmed. Reconfirm only if the delivery point has changed.
+        </p>
+      </section>
       <p :if={@order.status == "awaiting_rider"}>
         Your order is in the dispatch queue. An available rider can accept it.
       </p>

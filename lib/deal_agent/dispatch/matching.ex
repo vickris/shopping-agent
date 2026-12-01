@@ -21,7 +21,7 @@ defmodule DealAgent.Dispatch.Matching do
       less_than_or_equal_to: 180
     )
     |> Ecto.Changeset.put_change(:location_updated_at, now())
-    |> Repo.update()
+    |> Repo.update(log: false)
   end
 
   def set_branch(order_id, branch_id) do

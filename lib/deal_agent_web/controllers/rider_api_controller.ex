@@ -29,9 +29,15 @@ defmodule DealAgentWeb.RiderAPIController do
   def logout(conn, _) do
     ["Bearer " <> token] = get_req_header(conn, "authorization")
     Dispatch.availability(conn.assigns.rider, false)
+    DealAgent.Delivery.Tracking.sharing(conn.assigns.rider, false)
     DealAgent.Accounts.RiderMobile.revoke(token)
     json(conn, %{ok: true})
   end
+
+  def sharing(conn, %{"enabled" => enabled}) when is_boolean(enabled),
+    do: respond(conn, DealAgent.Delivery.Tracking.sharing(conn.assigns.rider, enabled))
+
+  def sharing(conn, _), do: conn |> put_status(422) |> json(%{error: "invalid_sharing"})
 
   def location(conn, attrs), do: respond(conn, Matching.location(conn.assigns.rider, attrs))
 

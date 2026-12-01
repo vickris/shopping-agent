@@ -9,6 +9,7 @@ defmodule DealAgent.Orders.Rider do
     field :name, :string
     field :token, Ecto.UUID, autogenerate: true
     field :available, :boolean, default: false
+    field :delivery_tracking_enabled, :boolean, default: false
     timestamps(type: :utc_datetime)
   end
 end

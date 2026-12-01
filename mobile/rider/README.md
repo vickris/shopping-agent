@@ -107,3 +107,13 @@ code replacement/replay/expiry, session expiry/revocation, and a full synthetic
 nearby-order offer/acceptance flow. Existing dispatch tests cover outside-radius,
 busy and stale-location exclusions. These checks do not prove that an actual
 phone speaker, GPS permission dialog or Apple signing works; verify on a device.
+
+## Customer arrival countdowns
+
+For an active **Out for delivery** job, choose **Share delivery location** to
+provide the customer with a distance-based arrival estimate while the app stays
+open. This works even when you are offline for new shopping offers. Stop sharing
+or background the app to stop delivery updates. Dispatch GPS alone does not
+enable customer tracking. The customer must first confirm their delivery point.
+See [delivery tracking](../../docs/delivery-tracking.md) for the estimate model,
+stale-location behavior and the matching web-dashboard controls.

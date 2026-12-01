@@ -3,6 +3,8 @@ defmodule DealAgent.Orders.Order do
   import Ecto.Changeset
   @primary_key {:id, :binary_id, autogenerate: true}
   schema "delivery_orders" do
+    field :delivery_latitude, :float
+    field :delivery_longitude, :float
     field :branch_id, Ecto.UUID
     field :customer_id, Ecto.UUID
     field :placed_items, {:array, :map}, default: []

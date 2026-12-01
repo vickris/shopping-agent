@@ -90,7 +90,50 @@ defmodule DealAgentWeb.DispatchFlowTest do
     assert Orders.get(order.id).status == "at_counter"
     tracking |> element("button[phx-click='approve-counter']") |> render_click()
     view |> element("button[phx-value-status='out_for_delivery']") |> render_click()
+
+    assert render_hook(tracking, "delivery-destination", %{
+             "latitude" => -1.3,
+             "longitude" => 36.8,
+             "accuracy" => 10
+           }) =~ "Delivery point confirmed"
+
+    assert Orders.get(order.id).delivery_latitude == -1.3
+
+    render_hook(view, "rider-delivery-location", %{
+      "latitude" => -1.31,
+      "longitude" => 36.8,
+      "accuracy" => 10
+    })
+
+    send(tracking.pid, :refresh)
+    assert render(tracking) =~ "Rider is approximately 1.1 km away"
+    assert has_element?(tracking, "[phx-hook='DeliveryCountdown']")
+    render_hook(view, "rider-delivery-stop", %{})
+    send(tracking.pid, :refresh)
+    assert render(tracking) =~ "Arrival estimate paused"
+    refute has_element?(tracking, "[phx-hook='DeliveryCountdown']")
+
+    render_hook(view, "rider-delivery-location", %{
+      "latitude" => -1.31,
+      "longitude" => 36.8,
+      "accuracy" => 10
+    })
+
+    rider = Dispatch.by_token(rider.token)
+
+    DealAgent.Repo.update!(
+      Ecto.Changeset.change(rider,
+        location_updated_at: DateTime.add(DateTime.utc_now() |> DateTime.truncate(:second), -121)
+      )
+    )
+
+    send(tracking.pid, :refresh)
+    assert render(tracking) =~ "Arrival estimate paused"
+    refute has_element?(tracking, "[phx-hook='DeliveryCountdown']")
     view |> element("button[phx-value-status='delivered']") |> render_click()
+    send(tracking.pid, :refresh)
+    assert render(tracking) =~ "Your delivery is complete"
+    refute has_element?(tracking, "[phx-hook='DeliveryCountdown']")
     assert Orders.get(order.id).status == "delivered"
   end
 
