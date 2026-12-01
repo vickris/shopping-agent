@@ -10,6 +10,8 @@ defmodule DealAgent.Dispatch.Branch do
     field :retailer_id, :string
     field :coordinate_source, :string
     field :observed_at, :utc_datetime
+    field :source_url, :string
+    field :aliases, {:array, :string}, default: []
   end
 
   def changeset(branch, attrs) do
@@ -21,7 +23,9 @@ defmodule DealAgent.Dispatch.Branch do
       :longitude,
       :retailer_id,
       :coordinate_source,
-      :observed_at
+      :observed_at,
+      :source_url,
+      :aliases
     ])
     |> validate_required([:store, :name, :latitude, :longitude])
     |> validate_inclusion(:store, ~w(carrefour quickmart naivas foodplus))

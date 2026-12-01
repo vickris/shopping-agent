@@ -1227,8 +1227,13 @@ defmodule DealAgentWeb.ShopperLive do
 
             pickup_branch =
               case DealAgent.Dispatch.Catalogue.remember(store_id, location["pickup"]) do
-                {:ok, branch} -> branch
-                _ -> DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
+                {:ok, branch} ->
+                  branch
+
+                _ ->
+                  if store_id == "naivas" and is_binary(location["branch"]),
+                    do: DealAgent.Dispatch.NaivasLocations.resolve(location["branch"]),
+                    else: DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
               end
 
             updated = Map.put(updated, :pickup_branch_id, pickup_branch && pickup_branch.id)

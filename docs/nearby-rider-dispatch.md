@@ -23,9 +23,8 @@ branches after renaming. Existing manually configured points remain authoritativ
 This does not backfill older orders: they did not persist which supermarket
 branch was selected, so assigning them automatically would guess the pickup.
 Deploy and run migrations, then confirm the supermarket store and place a new
-order to test automatic dispatch. Naivas's live coordinate response still needs
-verification in a successful retailer session; its standalone API request returned
-an error during development. Browser fixtures cover the integration contract.
+order to test automatic dispatch. Naivas's shopping API can omit pickup points;
+its official corporate store locator is now a verified fallback (see below).
 
 # Nearby rider dispatch — checkpoint 1
 
@@ -106,3 +105,31 @@ Cancel local test orders afterward; no supermarket purchase is needed.
 This is an on-screen web offer, not a sound, SMS, or background iPhone push.
 The web form does not read device GPS automatically. Public rider signup,
 automatic phone location updates and push notifications remain future work.
+
+
+## Naivas official locator sync
+
+The live public map at https://corporate.naivas.info/ exposes physical branches
+through its `get_stores` locator action. We obtain a fresh public nonce from that
+page and request the same list as the map. No customer coordinates are sent.
+The first real sync on 1 December 2026 saved 109 branches locally, with zero
+rejections. Gateway's published point was latitude -1.363668, longitude 36.912143.
+
+Run `mix branches.sync_naivas` to refresh the catalogue. For a deployed release,
+after migrations run:
+
+```sh
+/app/bin/deal_agent eval 'IO.inspect(DealAgent.Dispatch.NaivasLocations.refresh())'
+```
+
+When a confirmed Naivas branch has no coordinates, confirmation automatically
+tries this locator and resolves the branch against stored names/explicit aliases.
+Failed or unmatched automatic requests are limited to one refresh per five
+minutes per node. Exact names ignore case, punctuation and the Naivas/Supermarket
+brand words; no fuzzy location matching is used. Gateway has an explicit verified
+alias for the storefront's Gateway Mall Syokimau name. Unknown names stay pending.
+
+The catalogue retains source URL, observation time and locator-scoped IDs.
+Repeated imports update learned points without duplicating branches. Existing
+operations-configured coordinates are preserved, with aliases added for reuse.
+Refresh the locator explicitly to pick up later coordinate changes.

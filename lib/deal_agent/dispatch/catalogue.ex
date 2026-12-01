@@ -13,6 +13,8 @@ defmodule DealAgent.Dispatch.Catalogue do
       "longitude" => lon,
       "retailer_id" => pickup["retailer_id"],
       "coordinate_source" => "supermarket",
+      "source_url" => pickup["source_url"],
+      "aliases" => pickup["aliases"] || [],
       "observed_at" => DateTime.utc_now() |> DateTime.truncate(:second)
     }
 
@@ -21,13 +23,13 @@ defmodule DealAgent.Dispatch.Catalogue do
     if changeset.valid? and not (lat == 0 and lon == 0) do
       Repo.transaction(fn ->
         Ecto.Adapters.SQL.query!(Repo, "SELECT pg_advisory_xact_lock(73419026)", [], log: false)
-        key = String.downcase(attrs["name"])
+        names = Enum.map([attrs["name"] | attrs["aliases"]], &normalize_name/1)
 
         existing =
-          Repo.all(
-            from b in Branch,
-              where: b.store == ^store and fragment("lower(trim(?))", b.name) == ^key
-          )
+          Repo.all(from b in Branch, where: b.store == ^store)
+          |> Enum.filter(fn b ->
+            Enum.any?([b.name | b.aliases], &(normalize_name(&1) in names))
+          end)
 
         by_id =
           if attrs["retailer_id"],
@@ -42,9 +44,23 @@ defmodule DealAgent.Dispatch.Catalogue do
             _ -> Repo.rollback(:ambiguous_branch)
           end
 
+        attrs =
+          attrs
+          |> Map.put(
+            "aliases",
+            Enum.uniq(
+              branch.aliases ++ attrs["aliases"] ++ if(branch.id, do: [branch.name], else: [])
+            )
+          )
+          |> Map.put("source_url", attrs["source_url"] || branch.source_url)
+
         # Preserve manually curated points; fresh retailer observations update learned ones.
         if branch.id && branch.coordinate_source != "supermarket" do
           branch
+          |> Ecto.Changeset.change(
+            aliases: Enum.uniq(branch.aliases ++ attrs["aliases"] ++ [attrs["name"]])
+          )
+          |> Repo.update!()
         else
           case branch |> Branch.changeset(attrs) |> Repo.insert_or_update() do
             {:ok, saved} -> saved
@@ -60,16 +76,22 @@ defmodule DealAgent.Dispatch.Catalogue do
   def remember(_, _), do: {:error, :pickup_coordinates_missing}
 
   def find(store, name) when is_binary(name) do
-    key = name |> String.trim() |> String.downcase()
+    key = normalize_name(name)
 
-    case Repo.all(
-           from b in Branch,
-             where: b.store == ^store and fragment("lower(trim(?))", b.name) == ^key
-         ) do
+    case Repo.all(from b in Branch, where: b.store == ^store)
+         |> Enum.filter(fn b -> Enum.any?([b.name | b.aliases], &(normalize_name(&1) == key)) end) do
       [branch] -> branch
       _ -> nil
     end
   end
 
   def find(_, _), do: nil
+
+  def normalize_name(name) do
+    name
+    |> String.downcase()
+    |> String.replace(~r/\b(?:naivas|supermarket)\b/u, " ")
+    |> String.replace(~r/[^\p{L}\p{N}]+/u, " ")
+    |> String.trim()
+  end
 end
