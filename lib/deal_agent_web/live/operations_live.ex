@@ -115,7 +115,7 @@ defmodule DealAgentWeb.OperationsLive do
           {branch.store} · {branch.name} · {branch.latitude}, {branch.longitude} · {if branch.coordinate_source ==
                                                                                          "supermarket",
                                                                                        do:
-                                                                                         "Learned from supermarket",
+                                                                                         "Published store location",
                                                                                        else:
                                                                                          "Configured by operations"}
         </p>

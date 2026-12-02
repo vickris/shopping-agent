@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {liveOffers, unannouncedOffers, serverURL, request, APIError} from './api.ts';
+import {liveOffers, unannouncedOffers, serverURL, request, APIError, matchingMessage} from './api.ts';
 import type {Offer} from './api.ts';
 
 test('offers ping once, expire locally, and invalid dates never become offers', () => {
@@ -30,4 +30,11 @@ test('API credentials stay in headers and authorization failure is explicit', as
     };
     await assert.rejects(request({server: 'https://example.test', token: 'private-session'}, '/offers'), (error: unknown) => error instanceof APIError && error.status === 401);
   } finally { globalThis.fetch = original; }
+});
+
+test('waiting reasons explain missing store points and simulator distance', () => {
+  assert.match(matchingMessage({reason: 'pickup_required', nearest_pickup_km: null}), /pickup location/);
+  assert.match(matchingMessage({reason: 'outside_radius', nearest_pickup_km: 14800}), /14800 km/);
+  assert.match(matchingMessage({reason: 'location_required', nearest_pickup_km: null}), /fresh location/);
+  assert.match(matchingMessage(), /Waiting for a nearby order/);
 });

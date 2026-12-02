@@ -6,8 +6,8 @@ import * as SecureStore from 'expo-secure-store';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import {setAudioModeAsync, useAudioPlayer} from 'expo-audio';
-import {APIError, liveOffers, request, serverURL, unannouncedOffers} from './src/api';
-import type {Job, Offer, Rider, Session} from './src/api';
+import {APIError, matchingMessage, liveOffers, request, serverURL, unannouncedOffers} from './src/api';
+import type {Job, Offer, Rider, Session, MatchingStatus} from './src/api';
 
 const STORAGE = 'shopping-agent-rider-session';
 const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL || 'https://deal-agent-beta.onrender.com';
@@ -18,6 +18,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [rider, setRider] = useState<Rider | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [matching, setMatching] = useState<MatchingStatus | undefined>();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [message, setMessage] = useState('Sign in on the website, apply as a rider, then connect this app after approval.');
   const [busy, setBusy] = useState(false);
@@ -104,11 +105,12 @@ export default function App() {
         try {await updateGPS(s, generation, () => online.current || deliveryTracking.current);}
         catch (error) {deliveryTracking.current = false; setSharingDelivery(false); await request(s, '/delivery-sharing', 'POST', {enabled: false}).catch(() => {}); await goOffline(s).catch(() => {}); throw error;}
       }
-      const me = await request<{rider: Rider; jobs: Job[]}>(s, '/me');
+      const me = await request<{rider: Rider; jobs: Job[]; matching?: MatchingStatus}>(s, '/me');
       const result = await request<{offers: Offer[]}>(s, '/offers');
       if (generation !== epoch.current || !active.current) return;
       setRider({...me.rider, available: online.current && me.rider.available});
       setJobs(me.jobs);
+      setMatching(me.matching);
       if (deliveryTracking.current && !me.jobs.some(job => job.status === 'out_for_delivery')) {
         deliveryTracking.current = false; setSharingDelivery(false);
         await request(s, '/delivery-sharing', 'POST', {enabled: false});
@@ -264,7 +266,7 @@ export default function App() {
         {button('Decline', () => reply(offer, 'decline'), true)}
       </View>)}
       {jobs.map(job => <View key={job.id} style={styles.status}><Text style={styles.heading}>Current job · {job.store}</Text><Text>{job.status.replaceAll('_', ' ')} · {job.id.slice(0, 8)}</Text></View>)}
-      {jobs.length === 0 && offers.length === 0 && <Text style={styles.body}>{rider?.available ? 'Waiting for a nearby order. The closest eligible rider receives the first offer.' : 'Go available near a configured pickup branch to start receiving offers.'}</Text>}
+      {jobs.length === 0 && offers.length === 0 && <Text style={styles.body}>{rider?.available ? matchingMessage(matching) : 'Go available near a configured pickup branch to start receiving offers.'}</Text>}
       {jobs.some(job => job.status === 'out_for_delivery') && <>
         <Text style={styles.body}>Share your location with the delivery service so your customer can see distance and an approximate arrival countdown.</Text>
         {button(sharingDelivery ? 'Stop sharing delivery location' : 'Share delivery location', shareDeliveryLocation)}

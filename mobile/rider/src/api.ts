@@ -41,3 +41,15 @@ export function unannouncedOffers(offers: Offer[], seen: Set<string>, now = Date
   fresh.forEach(offer => seen.add(offer.id));
   return fresh;
 }
+
+export type MatchingStatus = {reason: string; nearest_pickup_km: number | null};
+export function matchingMessage(status?: MatchingStatus) {
+  switch (status?.reason) {
+    case 'active_job': return 'Finish your current shopping job before receiving another offer.';
+    case 'location_required': return 'A fresh location is needed. Check location permission and keep the app open.';
+    case 'no_waiting_orders': return 'No orders are currently waiting for a rider.';
+    case 'pickup_required': return 'Waiting orders need a confirmed supermarket pickup location before offers can be sent.';
+    case 'outside_radius': return `The nearest waiting pickup is ${status.nearest_pickup_km ?? 'more than 5'} km away. Move within 5 km of the supermarket. Simulator tests need a simulated location near that store.`;
+    default: return 'Waiting for a nearby order. The closest eligible rider receives the first offer. Missed offers can return after a two-minute cooldown.';
+  }
+}

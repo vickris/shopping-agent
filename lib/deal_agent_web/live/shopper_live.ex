@@ -148,6 +148,13 @@ defmodule DealAgentWeb.ShopperLive do
     }
   end
 
+  defp confirmed_pickup_name(socket, store) do
+    case socket.assigns.delivery_sessions[store] do
+      %{status: "confirmed", branch: name} when is_binary(name) -> name
+      _ -> nil
+    end
+  end
+
   defp confirmed_pickup(socket, store) do
     case socket.assigns.delivery_sessions[store] do
       %{status: "confirmed", pickup_branch_id: id} when is_binary(id) ->
@@ -210,9 +217,15 @@ defmodule DealAgentWeb.ShopperLive do
              socket.assigns[store.selections_key],
              String.to_existing_atom(store.id)
            ) do
+      if plan.store == "carrefour" and DealAgent.Dispatch.Matching.branches("carrefour") == [],
+        do: DealAgent.Dispatch.CarrefourLocations.ensure_catalogue()
+
       {:noreply,
        assign(socket,
-         order_plan: Map.put(plan, :pickup_branch_id, confirmed_pickup(socket, plan.store)),
+         order_plan:
+           plan
+           |> Map.put(:pickup_branch_id, confirmed_pickup(socket, plan.store))
+           |> Map.put(:pickup_branch_name, confirmed_pickup_name(socket, plan.store)),
          order_request_key: Ecto.UUID.generate(),
          order_form: to_form(order_defaults(socket, plan.store), as: :order)
        )}
@@ -1231,9 +1244,17 @@ defmodule DealAgentWeb.ShopperLive do
                   branch
 
                 _ ->
-                  if store_id == "naivas" and is_binary(location["branch"]),
-                    do: DealAgent.Dispatch.NaivasLocations.resolve(location["branch"]),
-                    else: DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
+                  case store_id do
+                    "naivas" ->
+                      if is_binary(location["branch"]),
+                        do: DealAgent.Dispatch.NaivasLocations.resolve(location["branch"])
+
+                    "carrefour" ->
+                      DealAgent.Dispatch.CarrefourLocations.resolve(location["branch"])
+
+                    _ ->
+                      DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
+                  end
               end
 
             updated = Map.put(updated, :pickup_branch_id, pickup_branch && pickup_branch.id)

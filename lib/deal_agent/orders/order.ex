@@ -6,6 +6,7 @@ defmodule DealAgent.Orders.Order do
     field :delivery_latitude, :float
     field :delivery_longitude, :float
     field :branch_id, Ecto.UUID
+    field :pickup_branch_name, :string
     field :customer_id, Ecto.UUID
     field :placed_items, {:array, :map}, default: []
     field :request_key, Ecto.UUID
@@ -29,6 +30,7 @@ defmodule DealAgent.Orders.Order do
     order
     |> cast(attrs, [
       :request_key,
+      :pickup_branch_name,
       :store,
       :items,
       :estimated_total,
@@ -47,6 +49,7 @@ defmodule DealAgent.Orders.Order do
       :address
     ])
     |> validate_inclusion(:store, ~w(carrefour quickmart naivas foodplus))
+    |> validate_length(:pickup_branch_name, max: 200)
     |> validate_length(:items, min: 1, max: 100)
     |> validate_length(:customer_name, max: 120)
     |> validate_length(:phone, min: 7, max: 30)

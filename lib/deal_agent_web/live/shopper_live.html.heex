@@ -923,7 +923,7 @@
       Pickup store confirmed. We will find an available rider within 5 km of this supermarket.
     </p>
     <p :if={!@order_plan[:pickup_branch_id]} id="pickup-location-pending" class="text-amber-800">
-      Pickup coordinates are not confirmed yet. Confirm your supermarket store in location settings. Rider search starts once its location is available.
+      Choose the supermarket pickup branch below, or confirm your store in location settings. Coordinates are supplied automatically when available. Rider search starts once the pickup branch is confirmed.
     </p>
     <.input
       :if={

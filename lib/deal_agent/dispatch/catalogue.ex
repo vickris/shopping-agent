@@ -90,7 +90,7 @@ defmodule DealAgent.Dispatch.Catalogue do
   def normalize_name(name) do
     name
     |> String.downcase()
-    |> String.replace(~r/\b(?:naivas|supermarket)\b/u, " ")
+    |> String.replace(~r/\b(?:naivas|carrefour|supermarket)\b/u, " ")
     |> String.replace(~r/[^\p{L}\p{N}]+/u, " ")
     |> String.trim()
   end

@@ -53,6 +53,7 @@ defmodule DealAgent.Orders do
        %{
          store: p["store"],
          pickup_branch_id: p["pickup_branch_id"],
+         pickup_branch_name: p["pickup_branch_name"],
          products:
            Enum.map(p["products"], fn line ->
              Map.new(~w(id name url query packs expected_price)a, &{&1, line[to_string(&1)]})
@@ -61,7 +62,9 @@ defmodule DealAgent.Orders do
          skipped_count: p["skipped_count"],
          estimated_total: p["estimated_total"]
        }
-       |> Map.reject(fn {key, value} -> key == :pickup_branch_id and is_nil(value) end)}
+       |> Map.reject(fn {key, value} ->
+         key in [:pickup_branch_id, :pickup_branch_name] and is_nil(value)
+       end)}
     else
       _ -> {:error, :expired_draft}
     end
@@ -81,6 +84,7 @@ defmodule DealAgent.Orders do
     attrs =
       Map.merge(attrs, %{
         "store" => plan.store,
+        "pickup_branch_name" => plan[:pickup_branch_name],
         "items" => Enum.map(plan.products, &Map.new(&1, fn {k, v} -> {to_string(k), v} end)),
         "estimated_total" => plan.estimated_total
       })

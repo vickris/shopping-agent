@@ -57,3 +57,6 @@ config :deal_agent, :allow_local_otp, true
 config :deal_agent, :otp_provider, "local"
 
 config :deal_agent, :dispatch_worker_enabled, false
+
+# Store-locator HTTP is exercised with Req.Test in its own integration tests.
+config :deal_agent, :carrefour_locator_enabled, false

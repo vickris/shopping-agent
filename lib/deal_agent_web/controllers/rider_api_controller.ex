@@ -22,6 +22,7 @@ defmodule DealAgentWeb.RiderAPIController do
 
     json(conn, %{
       rider: %{id: rider.id, name: rider.name, available: rider.available},
+      matching: Matching.readiness(rider),
       jobs: Enum.map(jobs, &%{id: &1.id, store: &1.store, status: &1.status})
     })
   end

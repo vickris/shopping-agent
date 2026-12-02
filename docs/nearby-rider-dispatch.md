@@ -42,10 +42,13 @@ orders require a valid offer and cannot be claimed from the shared queue.
 Riders must be available, have a location update within the previous two minutes,
 be within five kilometres of the branch, have no active job and have no pending
 offer for another job. Distance is straight-line distance, not driving ETA.
-The nearest eligible rider gets a 30-second offer. Declines or expiration move
-the order to the next eligible rider. Each rider is attempted once per order.
-When no eligible rider remains, the order stays awaiting a rider. Operations can
-inspect it; automatic repeated offer rounds are not implemented yet.
+The nearest untried eligible rider gets a 30-second offer. Declines or expiration
+move the order to the next eligible rider. Explicit declines remain excluded for
+that order. A missed/expired offer can be sent again after a two-minute cooldown,
+after untried riders have had priority. When no eligible rider remains, the order
+stays awaiting a rider and is checked again as riders go online. Offers stop once
+an order is accepted or cancelled. Assigned/shopping jobs are not automatically
+reassigned just because the rider goes offline.
 
 Offers and expiry timestamps are persisted in PostgreSQL. A shared transaction
 advisory lock and unique pending-offer indexes serialize assignment, preventing
@@ -133,3 +136,34 @@ The catalogue retains source URL, observation time and locator-scoped IDs.
 Repeated imports update learned points without duplicating branches. Existing
 operations-configured coordinates are preserved, with aliases added for reuse.
 Refresh the locator explicitly to pick up later coordinate changes.
+
+
+## Carrefour coordinate fallback and waiting orders
+
+Carrefour's own locator did not respond during implementation. The fallback
+imports the explicit Carrefour branch points from Bidco's public stockist locator:
+https://shop.bidcoafrica.com/pages/store-locator . This is a supplier source, not
+Carrefour's official coordinate feed. Each record retains that URL. The first
+local import saved 35 branches with no rejected writes. Refresh using
+`mix branches.sync_carrefour`, or in a deployed release:
+
+```sh
+/app/bin/deal_agent eval 'IO.inspect(DealAgent.Dispatch.CarrefourLocations.refresh())'
+```
+
+Exact branch identity is required. A Carrefour delivery-address label is not a
+physical store. When the retailer exposes no branch identity, order review
+loads the catalogue and asks for the pickup branch; coordinates require no manual
+entry. A confirmed physical name can resolve directly through the fallback.
+
+New orders preserve the confirmed pickup branch name even when its coordinates
+are missing. Every dispatch tick revisits these orders and attaches an exact
+catalogue match once coordinates arrive. Legacy orders without a saved name must
+have their branch confirmed once by the customer/operations; never guess it from
+the customer's address. Do not reset assigned or shopping orders to send a ping.
+
+The foreground rider app now reports missing/fresh-location requirements,
+unconfigured pickup locations, no waiting orders, an active job, or distance
+outside the 5 km radius. An iOS simulator needs a simulated location near the
+pickup store; the Mac's physical location does not automatically locate it there.
+Reload the Expo app for these messages and deploy the backend changes first.
