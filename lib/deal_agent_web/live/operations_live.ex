@@ -11,6 +11,7 @@ defmodule DealAgentWeb.OperationsLive do
       socket =
         socket
         |> assign(:operations_auth, auth)
+        |> assign(:assignment_order, nil)
         |> Phoenix.LiveView.attach_hook(:operations_role, :handle_event, fn _, _, socket ->
           if authorized?(socket.assigns.operations_auth),
             do: {:cont, socket},
@@ -44,6 +45,9 @@ defmodule DealAgentWeb.OperationsLive do
 
     assign(socket,
       orders: orders,
+      assignment_order:
+        socket.assigns.assignment_order &&
+          Enum.find(orders, &(&1.id == socket.assigns.assignment_order.id)),
       riders: riders,
       offer_history: DealAgent.Dispatch.Audit.history(Enum.map(orders, & &1.id)),
       rider_readiness: Map.new(riders, &{&1.id, DealAgent.Dispatch.Matching.readiness(&1)}),
@@ -63,6 +67,14 @@ defmodule DealAgentWeb.OperationsLive do
       do: {:noreply, load(socket)},
       else: {:noreply, redirect(socket, to: "/sign-in")}
   end
+
+  def handle_event("see-rider-assignment", %{"order_id" => id}, socket) do
+    {:noreply,
+     assign(socket, :assignment_order, Enum.find(socket.assigns.orders, &(&1.id == id)))}
+  end
+
+  def handle_event("close-rider-assignment", _, socket),
+    do: {:noreply, assign(socket, :assignment_order, nil)}
 
   def handle_event("create-branch", attrs, socket),
     do: result(DealAgent.Dispatch.Matching.create_branch(attrs), socket)
@@ -191,9 +203,21 @@ defmodule DealAgentWeb.OperationsLive do
         <p :if={order.status == "awaiting_rider" and is_nil(order.branch_id)} class="text-amber-800">
           Rider search is waiting for this order's supermarket pickup location.
         </p>
-        <h2 class="font-semibold">
-          {order.store} · {DealAgentWeb.OrderLive.status_label(order.status)}
-        </h2>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="font-semibold">
+            {order.store} · {DealAgentWeb.OrderLive.status_label(order.status)}
+          </h2>
+          <button
+            type="button"
+            phx-click="see-rider-assignment"
+            phx-value-order_id={order.id}
+            aria-haspopup="dialog"
+            aria-controls="rider-assignment-modal"
+            class="rounded border px-3 py-2 text-sm"
+          >
+            See rider assignment
+          </button>
+        </div>
         <p>{order.customer_name} · {order.phone} · {order.address}</p>
         <p>{order.instructions}</p>
         <ul>
@@ -203,43 +227,7 @@ defmodule DealAgentWeb.OperationsLive do
         </ul>
         <p>Estimate: KES {order.estimated_total} · Counter: {order.actual_total || "pending"}</p>
         <p>Rider: {order.rider || "awaiting assignment"} · Payment arrangement pending</p>
-        <section id={"dispatch-history-#{order.id}"} class="rounded border p-3 space-y-2">
-          <h3 class="font-semibold">Dispatch history · latest 20 offers</h3>
-          <p class="text-sm">
-            Created means the server offered the job. A client acknowledgement means the rider app or board received it; it does not prove a sound played.
-          </p>
-          <p :if={Map.get(@offer_history, order.id, []) == []}>
-            No dispatch offers are recorded for this order. For waiting orders, check pickup location and rider eligibility above.
-          </p>
-          <ol class="space-y-3">
-            <li
-              :for={entry <- Map.get(@offer_history, order.id, [])}
-              id={"dispatch-offer-#{entry.offer.id}"}
-            >
-              <p><strong>{entry.rider_name}</strong> · {entry.offer.status}</p>
-              <p>
-                Offered: {DealAgent.Dispatch.Audit.time(entry.offer.created_at)} · Deadline: {DealAgent.Dispatch.Audit.time(
-                  entry.offer.expires_at
-                )}
-              </p>
-              <p :if={entry.offer.pickup_name}>
-                Pickup: {entry.offer.pickup_name} · Distance at offer: {entry.offer.distance_km} km
-              </p>
-              <p :if={entry.offer.seen_at}>
-                Acknowledged by {entry.offer.acknowledged_via}: {DealAgent.Dispatch.Audit.time(
-                  entry.offer.seen_at
-                )}
-              </p>
-              <p :if={!entry.offer.seen_at}>
-                No client acknowledgement recorded (older apps do not send acknowledgements).
-              </p>
-              <p :if={entry.offer.status != "pending"}>
-                Outcome: {entry.offer.status} · {DealAgent.Dispatch.Audit.time(entry.offer.closed_at)}
-              </p>
-              <p :if={entry.next_rider}>Next offer went to: {entry.next_rider}</p>
-            </li>
-          </ol>
-        </section>
+
         <p :if={order.status == "at_counter"}>
           Customer total approval: {if order.counter_approved, do: "Approved", else: "Pending"}
         </p>
@@ -269,6 +257,67 @@ defmodule DealAgentWeb.OperationsLive do
           Cancel order
         </button>
       </section>
+      <.modal
+        :if={@assignment_order}
+        id="rider-assignment-modal"
+        show
+        on_cancel={JS.push("close-rider-assignment")}
+      >
+        <h2 id="rider-assignment-modal-title" class="text-xl font-semibold">
+          Rider assignment · {@assignment_order.store} · Order {String.slice(
+            @assignment_order.id,
+            0,
+            8
+          )}
+        </h2>
+        <p id="rider-assignment-modal-description" class="mt-2 text-sm">
+          Offer recipients, responses and handoffs for this order. Updates every five seconds.
+        </p>
+        <section id={"dispatch-history-#{@assignment_order.id}"} class="rounded border p-3 space-y-2">
+          <h3 class="font-semibold">Dispatch history · latest 20 offers</h3>
+          <p class="text-sm">
+            Created means the server offered the job. A client acknowledgement means the rider app or board received it; it does not prove a sound played.
+          </p>
+          <p :if={Map.get(@offer_history, @assignment_order.id, []) == []}>
+            No dispatch offers are recorded for this order. For waiting orders, check pickup location and rider eligibility above.
+          </p>
+          <ol class="space-y-3">
+            <li
+              :for={entry <- Map.get(@offer_history, @assignment_order.id, [])}
+              id={"dispatch-offer-#{entry.offer.id}"}
+            >
+              <p><strong>{entry.rider_name}</strong> · {entry.offer.status}</p>
+              <p>
+                Offered: {DealAgent.Dispatch.Audit.time(entry.offer.created_at)} · Deadline: {DealAgent.Dispatch.Audit.time(
+                  entry.offer.expires_at
+                )}
+              </p>
+              <p :if={entry.offer.pickup_name}>
+                Pickup: {entry.offer.pickup_name} · Distance at offer: {entry.offer.distance_km} km
+              </p>
+              <p :if={entry.offer.seen_at}>
+                Acknowledged by {entry.offer.acknowledged_via}: {DealAgent.Dispatch.Audit.time(
+                  entry.offer.seen_at
+                )}
+              </p>
+              <p :if={!entry.offer.seen_at}>
+                No client acknowledgement recorded (older apps do not send acknowledgements).
+              </p>
+              <p :if={entry.offer.status != "pending"}>
+                Outcome: {entry.offer.status} · {DealAgent.Dispatch.Audit.time(entry.offer.closed_at)}
+              </p>
+              <p :if={entry.next_rider}>Next offer went to: {entry.next_rider}</p>
+            </li>
+          </ol>
+        </section>
+        <button
+          type="button"
+          phx-click={JS.exec("data-cancel", to: "#rider-assignment-modal")}
+          class="mt-4 rounded border px-4 py-2"
+        >
+          Close
+        </button>
+      </.modal>
       <p :if={@orders == []}>No orders yet.</p>
     </main>
     """

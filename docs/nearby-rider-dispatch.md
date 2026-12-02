@@ -171,8 +171,10 @@ Reload the Expo app for these messages and deploy the backend changes first.
 
 ## Dispatch history and acknowledgement
 
-Operations now shows the latest 20 offer records per order (all records remain in
-the database). Each records the recipient, creation/deadline/outcome times,
+In Operations, click **See rider assignment** beside an order to open its
+assignment-history modal. It shows the latest 20 offer records and stays open
+while the five-second refresh updates the log (all records remain in the
+database). Each records the recipient, creation/deadline/outcome times,
 physical pickup name and distance at allocation, client acknowledgement, and the
 next recipient after decline/expiry/withdrawal. Times display in East Africa Time.
 Legacy records retain their known status/deadline; missing timestamps and receipts
