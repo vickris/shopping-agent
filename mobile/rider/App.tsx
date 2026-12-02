@@ -6,7 +6,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import {setAudioModeAsync, useAudioPlayer} from 'expo-audio';
-import {APIError, matchingMessage, liveOffers, request, serverURL, unannouncedOffers} from './src/api';
+import {APIError, acknowledgeOffers, matchingMessage, liveOffers, request, serverURL, unannouncedOffers} from './src/api';
 import type {Job, Offer, Rider, Session, MatchingStatus} from './src/api';
 
 const STORAGE = 'shopping-agent-rider-session';
@@ -29,6 +29,7 @@ export default function App() {
   const active = useRef(AppState.currentState === 'active');
   const online = useRef(false);
   const seen = useRef(new Set<string>());
+  const receipts = useRef(new Set<string>());
   const lastGPS = useRef(0);
   const epoch = useRef(0);
   const polling = useRef(false);
@@ -117,6 +118,7 @@ export default function App() {
       }
       const pending = online.current ? liveOffers(result.offers) : [];
       setOffers(pending);
+      void acknowledgeOffers(s, pending, receipts.current);
       if (unannouncedOffers(pending, seen.current).length) {
         player.seekTo(0).then(() => player.play()).catch(() => {});
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -130,6 +132,7 @@ export default function App() {
     if (!session) return;
     const generation = ++epoch.current;
     seen.current.clear();
+    receipts.current = new Set();
     needsOffline.current = true;
     setSynced(false);
     refresh(session, generation);

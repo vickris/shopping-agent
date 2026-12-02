@@ -62,6 +62,9 @@ defmodule DealAgentWeb.RiderAPIController do
           )
       })
 
+  def seen(conn, %{"id" => id}),
+    do: respond(conn, DealAgent.Dispatch.Audit.acknowledge(id, conn.assigns.rider.id, "mobile"))
+
   def reply(conn, %{"id" => id, "action" => action}) when action in ["accept", "decline"] do
     case Ecto.UUID.cast(id) do
       {:ok, id} -> respond(conn, Matching.respond(id, conn.assigns.rider.id, action))

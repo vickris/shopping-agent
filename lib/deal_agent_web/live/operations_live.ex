@@ -38,18 +38,23 @@ defmodule DealAgentWeb.OperationsLive do
 
   defp authorized?(_), do: false
 
-  defp load(socket),
-    do:
-      assign(socket,
-        orders: Orders.list(),
-        riders: Dispatch.riders(),
-        branches:
-          Enum.flat_map(
-            ~w(carrefour quickmart naivas foodplus),
-            &DealAgent.Dispatch.Matching.branches/1
-          ),
-        rider_form: to_form(%{}, as: :rider)
-      )
+  defp load(socket) do
+    orders = Orders.list()
+    riders = Dispatch.riders()
+
+    assign(socket,
+      orders: orders,
+      riders: riders,
+      offer_history: DealAgent.Dispatch.Audit.history(Enum.map(orders, & &1.id)),
+      rider_readiness: Map.new(riders, &{&1.id, DealAgent.Dispatch.Matching.readiness(&1)}),
+      branches:
+        Enum.flat_map(
+          ~w(carrefour quickmart naivas foodplus),
+          &DealAgent.Dispatch.Matching.branches/1
+        ),
+      rider_form: to_form(%{}, as: :rider)
+    )
+  end
 
   def handle_info(:refresh, socket) do
     Process.send_after(self(), :refresh, 5000)
@@ -155,6 +160,11 @@ defmodule DealAgentWeb.OperationsLive do
         <p :for={rider <- @riders}>
           {rider.name} · {if rider.available, do: "Available", else: "Offline"} ·
           <a href={"/rider/#{rider.token}"} class="underline">Private rider board</a>
+          <span class="block text-sm" id={"rider-readiness-#{rider.id}"}>
+            {DealAgent.Dispatch.Audit.reason(@rider_readiness[rider.id])} Last GPS: {DealAgent.Dispatch.Audit.time(
+              rider.location_updated_at
+            )}
+          </span>
         </p>
         <p>
           Share each private board link only with its rider. The link grants access to assigned customer details.
@@ -193,6 +203,43 @@ defmodule DealAgentWeb.OperationsLive do
         </ul>
         <p>Estimate: KES {order.estimated_total} · Counter: {order.actual_total || "pending"}</p>
         <p>Rider: {order.rider || "awaiting assignment"} · Payment arrangement pending</p>
+        <section id={"dispatch-history-#{order.id}"} class="rounded border p-3 space-y-2">
+          <h3 class="font-semibold">Dispatch history · latest 20 offers</h3>
+          <p class="text-sm">
+            Created means the server offered the job. A client acknowledgement means the rider app or board received it; it does not prove a sound played.
+          </p>
+          <p :if={Map.get(@offer_history, order.id, []) == []}>
+            No dispatch offers are recorded for this order. For waiting orders, check pickup location and rider eligibility above.
+          </p>
+          <ol class="space-y-3">
+            <li
+              :for={entry <- Map.get(@offer_history, order.id, [])}
+              id={"dispatch-offer-#{entry.offer.id}"}
+            >
+              <p><strong>{entry.rider_name}</strong> · {entry.offer.status}</p>
+              <p>
+                Offered: {DealAgent.Dispatch.Audit.time(entry.offer.created_at)} · Deadline: {DealAgent.Dispatch.Audit.time(
+                  entry.offer.expires_at
+                )}
+              </p>
+              <p :if={entry.offer.pickup_name}>
+                Pickup: {entry.offer.pickup_name} · Distance at offer: {entry.offer.distance_km} km
+              </p>
+              <p :if={entry.offer.seen_at}>
+                Acknowledged by {entry.offer.acknowledged_via}: {DealAgent.Dispatch.Audit.time(
+                  entry.offer.seen_at
+                )}
+              </p>
+              <p :if={!entry.offer.seen_at}>
+                No client acknowledgement recorded (older apps do not send acknowledgements).
+              </p>
+              <p :if={entry.offer.status != "pending"}>
+                Outcome: {entry.offer.status} · {DealAgent.Dispatch.Audit.time(entry.offer.closed_at)}
+              </p>
+              <p :if={entry.next_rider}>Next offer went to: {entry.next_rider}</p>
+            </li>
+          </ol>
+        </section>
         <p :if={order.status == "at_counter"}>
           Customer total approval: {if order.counter_approved, do: "Approved", else: "Pending"}
         </p>

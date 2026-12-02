@@ -167,3 +167,31 @@ unconfigured pickup locations, no waiting orders, an active job, or distance
 outside the 5 km radius. An iOS simulator needs a simulated location near the
 pickup store; the Mac's physical location does not automatically locate it there.
 Reload the Expo app for these messages and deploy the backend changes first.
+
+
+## Dispatch history and acknowledgement
+
+Operations now shows the latest 20 offer records per order (all records remain in
+the database). Each records the recipient, creation/deadline/outcome times,
+physical pickup name and distance at allocation, client acknowledgement, and the
+next recipient after decline/expiry/withdrawal. Times display in East Africa Time.
+Legacy records retain their known status/deadline; missing timestamps and receipts
+are shown as not recorded rather than fabricated.
+
+Creating an offer proves server allocation, not a delivered alert. Updated mobile
+clients POST `/api/rider/offers/:id/seen` after receiving a foreground offer; web
+boards acknowledge when the offer mounts. Receipt is authenticated, owner-only
+and idempotent. Failed mobile receipts retry independently of the one-time alert.
+An acknowledgement does not prove that sound was audible. Older clients do not
+send receipts. Deploy and migrate the server before reloading the Expo app.
+
+Operations also displays each rider's current matching readiness and last GPS
+update, including distance outside the 5 km radius, stale/missing location,
+offline status and active jobs. Raw rider coordinates are not copied into offer
+history. The history is available only through the existing admin-only board.
+
+For the Gateway simulator test, the phone was initially reporting San Francisco
+(37.785834, -122.406417). Setting Simulator > Features > Location > Custom Location
+to the verified Gateway point (-1.363668, 36.912143) produced a live shopping offer.
+After acceptance, no further offers are allocated until the rider finishes or
+releases that active job through the normal operations flow.

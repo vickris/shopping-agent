@@ -100,6 +100,11 @@ defmodule DealAgentWeb.RiderLive do
     end
   end
 
+  def handle_event("offer-seen", %{"id" => id}, socket) do
+    DealAgent.Dispatch.Audit.acknowledge(id, socket.assigns.rider.id, "web")
+    {:noreply, socket}
+  end
+
   def handle_event("offer", %{"offer_id" => id, "action" => action}, socket),
     do: result(DealAgent.Dispatch.Matching.respond(id, socket.assigns.rider.id, action), socket)
 
@@ -155,6 +160,7 @@ defmodule DealAgentWeb.RiderLive do
       <section
         :for={offer <- @offers}
         id={"shopping-offer-#{offer.id}"}
+        phx-mounted={JS.push("offer-seen", value: %{id: offer.id})}
         role="alert"
         aria-live="assertive"
         class="rounded border-2 border-blue-700 bg-blue-50 p-4"

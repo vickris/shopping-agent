@@ -53,3 +53,13 @@ export function matchingMessage(status?: MatchingStatus) {
     default: return 'Waiting for a nearby order. The closest eligible rider receives the first offer. Missed offers can return after a two-minute cooldown.';
   }
 }
+
+// Acknowledgement is delivery evidence, independent of sound/haptic playback.
+// Retry failed receipts without playing the alert twice.
+export async function acknowledgeOffers(session: Session, offers: Offer[], receipts: Set<string>) {
+  await Promise.all(offers.filter(offer => !receipts.has(offer.id)).map(async offer => {
+    receipts.add(offer.id);
+    try {await request(session, `/offers/${encodeURIComponent(offer.id)}/seen`, 'POST', {});}
+    catch {receipts.delete(offer.id);}
+  }));
+}

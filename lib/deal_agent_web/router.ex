@@ -29,6 +29,7 @@ defmodule DealAgentWeb.Router do
     post "/api/rider/location", RiderAPIController, :location
     post "/api/rider/availability", RiderAPIController, :availability
     get "/api/rider/offers", RiderAPIController, :offers
+    post "/api/rider/offers/:id/seen", RiderAPIController, :seen
     post "/api/rider/offers/:id", RiderAPIController, :reply
   end
 

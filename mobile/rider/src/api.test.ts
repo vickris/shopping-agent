@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {liveOffers, unannouncedOffers, serverURL, request, APIError, matchingMessage} from './api.ts';
+import {liveOffers, unannouncedOffers, serverURL, request, APIError, acknowledgeOffers, matchingMessage} from './api.ts';
 import type {Offer} from './api.ts';
 
 test('offers ping once, expire locally, and invalid dates never become offers', () => {
@@ -37,4 +37,26 @@ test('waiting reasons explain missing store points and simulator distance', () =
   assert.match(matchingMessage({reason: 'outside_radius', nearest_pickup_km: 14800}), /14800 km/);
   assert.match(matchingMessage({reason: 'location_required', nearest_pickup_km: null}), /fresh location/);
   assert.match(matchingMessage(), /Waiting for a nearby order/);
+});
+
+test('offer receipts retry failures and acknowledge each offer once', async () => {
+  const original = globalThis.fetch;
+  const receipts = new Set<string>();
+  const offers = [{id: 'offer-1'} as Offer];
+  let calls = 0;
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, 'https://example.test/api/rider/offers/offer-1/seen');
+      assert.equal(options?.method, 'POST');
+      calls++;
+      return new Response('{}', {status: calls === 1 ? 503 : 200});
+    };
+    const session = {server: 'https://example.test', token: 'session'};
+    await acknowledgeOffers(session, offers, receipts);
+    assert.equal(receipts.has('offer-1'), false);
+    await acknowledgeOffers(session, offers, receipts);
+    assert.equal(receipts.has('offer-1'), true);
+    await acknowledgeOffers(session, offers, receipts);
+    assert.equal(calls, 2);
+  } finally {globalThis.fetch = original;}
 });

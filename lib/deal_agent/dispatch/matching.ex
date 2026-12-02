@@ -33,7 +33,7 @@ defmodule DealAgent.Dispatch.Matching do
         do: Repo.rollback(:invalid_branch)
 
       Repo.update_all(from(o in Offer, where: o.order_id == ^order.id and o.status == "pending"),
-        set: [status: "withdrawn"]
+        set: [status: "withdrawn", closed_at: now()]
       )
 
       Repo.update!(Ecto.Changeset.change(order, branch_id: branch.id))
@@ -99,11 +99,14 @@ defmodule DealAgent.Dispatch.Matching do
       nil ->
         nil
 
-      {_, r} ->
+      {km, r} ->
         Repo.insert!(%Offer{
           order_id: order.id,
           rider_id: r.id,
-          expires_at: DateTime.add(now(), 30)
+          expires_at: DateTime.add(now(), 30),
+          created_at: DateTime.utc_now(),
+          distance_km: Float.round(km, 3),
+          pickup_name: branch.name
         })
     end
   end
@@ -129,7 +132,8 @@ defmodule DealAgent.Dispatch.Matching do
 
         Repo.update!(
           Ecto.Changeset.change(offer,
-            status: if(action == "accept", do: "accepted", else: "declined")
+            status: if(action == "accept", do: "accepted", else: "declined"),
+            closed_at: now()
           )
         )
       end)
@@ -237,11 +241,11 @@ defmodule DealAgent.Dispatch.Matching do
 
     Repo.update_all(
       from(o in Offer, where: o.status == "pending" and o.order_id not in subquery(waiting)),
-      set: [status: "withdrawn"]
+      set: [status: "withdrawn", closed_at: now()]
     )
 
     Repo.update_all(from(o in Offer, where: o.status == "pending" and o.expires_at <= ^now()),
-      set: [status: "expired"]
+      set: [status: "expired", closed_at: now()]
     )
   end
 

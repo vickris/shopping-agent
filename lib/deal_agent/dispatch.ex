@@ -92,7 +92,7 @@ defmodule DealAgent.Dispatch do
             from(o in DealAgent.Dispatch.Offer,
               where: o.order_id == ^id and o.status == "pending"
             ),
-            set: [status: "accepted"]
+            set: [status: "accepted", closed_at: DealAgent.Dispatch.Matching.now()]
           )
 
           order |> Ecto.Changeset.change(rider_id: rider.id) |> Repo.update!()
