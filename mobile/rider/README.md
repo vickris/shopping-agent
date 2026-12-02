@@ -4,7 +4,8 @@ One Expo / React Native app for iPhone and Android. It uses the existing custome
 Google/phone identity and rider approval workflow. No Google client secret is
 bundled in the app. This checkpoint polls for offers while the app is open,
 plays a bundled alert sound and vibrates for each new unexpired offer. It does
-not send APNs/FCM notifications or run location tracking in the background.
+not send APNs/FCM notifications. An installed development build supports explicit
+background location sharing for an active delivery; Expo Go remains foreground-only.
 
 ## Start the app
 
@@ -13,10 +14,14 @@ supported by Expo SDK 58. In this directory:
 
 ```sh
 npm ci
-npm start
+npm run ios
+# Later, restart the development-client bundler with:
+npm start -- --dev-client
 ```
 
-Open the project using a compatible Expo Go installation. Match its SDK to this
+`npm run ios` builds and installs the native development client. Xcode and a
+current CocoaPods version are required; CocoaPods 1.11 cannot build these native
+dependencies. You can still run `npx expo start --go` with a compatible Expo Go installation for foreground-only testing. Match its SDK to this
 project (SDK 58). Expo's current physical-iPhone setup can require a signed Expo
 Go build: https://docs.expo.dev/get-started/set-up-your-environment/?device=physical&platform=ios
 If your installed Expo Go cannot open SDK 58, use the Xcode development build
@@ -108,12 +113,21 @@ nearby-order offer/acceptance flow. Existing dispatch tests cover outside-radius
 busy and stale-location exclusions. These checks do not prove that an actual
 phone speaker, GPS permission dialog or Apple signing works; verify on a device.
 
-## Customer arrival countdowns
+## Customer live arrival updates
 
-For an active **Out for delivery** job, choose **Share delivery location** to
-provide the customer with a distance-based arrival estimate while the app stays
-open. This works even when you are offline for new shopping offers. Stop sharing
-or background the app to stop delivery updates. Dispatch GPS alone does not
-enable customer tracking. The customer must first confirm their delivery point.
-See [delivery tracking](../../docs/delivery-tracking.md) for the estimate model,
-stale-location behavior and the matching web-dashboard controls.
+For an active **Out for delivery** job, choose **Enable live delivery tracking**.
+The development build requests background/Always location access and keeps
+updating the customer while the rider switches apps or locks the phone. Turning
+off availability affects new shopping offers, not an active delivery's tracking.
+**Stop sharing delivery location** and logout stop the OS task. The server also
+rejects updates after delivery ends or the rider loses access.
+
+Expo Go can share only while open. Background location requires rebuilding the
+native development client; it cannot be enabled with a JavaScript refresh alone.
+Force-quitting can stop OS updates until reopening. The customer sees a saved
+delivery point, live distance/ETA changes on new fixes, and a reconnecting state
+if GPS expires. No traffic or road-route accuracy is claimed.
+
+See [delivery tracking](../../docs/delivery-tracking.md) for build, permissions,
+privacy scope and freshness checks. New tracking API code must be deployed before
+connecting this build to Render.

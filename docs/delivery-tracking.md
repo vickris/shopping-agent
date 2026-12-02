@@ -16,24 +16,57 @@ traffic feed, or background push notification in this checkpoint.
    the app shows no ETA rather than inventing one.
 3. The rider finishes shopping, submits the counter total, gets customer total
    approval, and starts delivery through the existing workflow.
-4. On the rider web dashboard, choose **Share live delivery location** and keep
-   that page visible. Alternatively, on the native rider app choose **Share
-   delivery location** for the active delivery and keep that app open. The phone
-   must permit precise foreground location. After explicitly enabling delivery sharing, available-mode GPS updates
-   can also refresh the fix while the native app remains open.
+4. In the installed rider development build, choose **Enable live delivery
+   tracking** for the active delivery. Allow precise foreground location and
+   background/Always location access. The app can then continue while the phone
+   is locked or the rider opens the shopping dashboard. iOS shows its location
+   indicator; Android uses an ongoing foreground-service notification.
+   Expo Go and web-dashboard sharing remain foreground-only fallbacks.
 5. The customer sees approximate straight-line distance, countdown, and last
-   rider update. The tracking page refreshes every five seconds, and the visible
-   countdown ticks every second. Customers never receive the rider credential or
-   rider coordinates in this UI.
+   rider update. Rider fixes and sharing changes are pushed immediately to the
+   connected customer page using authenticated server-side PubSub subscriptions.
+   A five-second refresh remains as reconnect fallback; the countdown ticks
+   every second. The destination is saved once, with an explicit change action. Customers never receive the rider
+   credential or rider coordinates in this UI.
 
-Location sharing stops when the rider hides the web page or backgrounds the
-native app. Delivery sharing must be enabled for customer ETAs; dispatch location alone
-is insufficient. Stopping delivery sharing pauses customer estimates even if the
-rider remains available for new offers. A delivery location can be shared even when the rider is unavailable
-for new shopping offers. A confirmed delivery stops the customer's countdown.
-Test fresh/stale location behavior with synthetic fixtures in
-`test/orders/delivery_tracking_test.exs` and the dispatch LiveView integration test.
-Actual phone permission dialogs and GPS still need device testing.
+Delivery sharing is separate from availability for new shopping offers.
+Backgrounding the development build makes the rider offline for new offers, but
+does not stop an explicitly enabled active delivery. On reopening/restarting,
+tracking resumes only for the same authenticated account, active order and
+stored consent, with background permission still granted. Stopping sharing,
+logging out, revocation, or completing the order ends the task. Force-quitting
+an app can stop OS location delivery until the app is opened again; do not
+promise updates from a terminated app.
+
+The task uploads only the newest accurate fix (maximum 200 m error, no older than
+90 seconds), tagged with the acquisition time and active order ID. The server
+checks rider ownership, out-for-delivery state, sharing consent and time bounds;
+older/out-of-order positions never replace a newer fix. No GPS history or offline
+queue is written. Credentials/consent use device-only Keychain storage accessible
+after the first unlock so tracking can continue while locked. Tokens stay in
+request headers. Failed uploads wait for a later OS fix without inventing an ETA.
+
+## Build the native app
+
+```sh
+cd mobile/rider
+nvm use 24
+npm ci
+npm run ios
+```
+
+This prebuilds/installs an iOS development client using Xcode and CocoaPods.
+Use `npm start -- --dev-client` when restarting Metro. `npm run ios:device` targets
+a connected iPhone and requires local Apple signing. Simulator builds need no
+App Store release. After changing native permissions or dependencies, rebuild;
+reloading Expo Go cannot add background capabilities. Android uses
+`npm run android` with Android SDK/emulator tooling installed.
+
+Native background support uses Expo Location + TaskManager, with the task defined
+at module scope in `src/backgroundDelivery.ts` and imported from `index.ts`.
+Configuration enables iOS location background mode and Android background /
+foreground-service location permissions. OS update intervals are best effort;
+precise background GPS and phone-lock behaviour need a physical-device check.
 
 ## Meaning of the estimate
 

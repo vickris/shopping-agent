@@ -28,9 +28,70 @@ defmodule DealAgent.Delivery.Tracking do
       )
 
     if not enabled or (active and DealAgent.Dispatch.eligible_account?(rider)),
-      do: rider |> Ecto.Changeset.change(delivery_tracking_enabled: enabled) |> Repo.update(),
+      do:
+        rider
+        |> Ecto.Changeset.change()
+        |> Ecto.Changeset.force_change(:delivery_tracking_enabled, enabled)
+        |> Repo.update()
+        |> broadcast_result(),
       else: {:error, :no_active_delivery}
   end
+
+  def broadcast_result({:ok, rider} = result) do
+    Phoenix.PubSub.broadcast(
+      DealAgent.PubSub,
+      "rider-location:#{rider.id}",
+      :rider_location_updated
+    )
+
+    result
+  end
+
+  def broadcast_result(result), do: result
+
+  def delivery_location(rider, %{"order_id" => id, "timestamp" => stamp} = attrs)
+      when is_number(stamp) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         {:ok, %{accuracy: accuracy} = point} when accuracy <= 200 <-
+           Coordinates.normalize(attrs),
+         {:ok, recorded} <- DateTime.from_unix(round(stamp), :millisecond),
+         age when age >= -30 and age <= 90 <- DateTime.diff(now, recorded) do
+      recorded =
+        if DateTime.compare(recorded, now) == :gt,
+          do: now,
+          else: DateTime.truncate(recorded, :second)
+
+      Repo.transaction(fn ->
+        order = Orders.lock(id)
+        current = Repo.one!(from r in Rider, where: r.id == ^rider.id, lock: "FOR UPDATE")
+
+        unless order && order.rider_id == current.id && order.status == "out_for_delivery" &&
+                 current.delivery_tracking_enabled &&
+                 DealAgent.Dispatch.eligible_account?(current),
+               do: Repo.rollback(:no_active_delivery)
+
+        if current.location_updated_at &&
+             DateTime.compare(recorded, current.location_updated_at) == :lt do
+          current
+        else
+          current
+          |> Ecto.Changeset.change(
+            latitude: point.latitude,
+            longitude: point.longitude,
+            location_updated_at: recorded
+          )
+          |> Repo.update!(log: false)
+        end
+      end)
+      |> broadcast_result()
+    else
+      _ -> {:error, :invalid_fix}
+    end
+  end
+
+  def delivery_location(_, _), do: {:error, :invalid_fix}
 
   def estimate(order) do
     rider = order.rider_id && Repo.get(Rider, order.rider_id)

@@ -110,7 +110,7 @@ defmodule DealAgentWeb.DispatchFlowTest do
     assert has_element?(tracking, "[phx-hook='DeliveryCountdown']")
     render_hook(view, "rider-delivery-stop", %{})
     send(tracking.pid, :refresh)
-    assert render(tracking) =~ "Arrival estimate paused"
+    assert render(tracking) =~ "Waiting for your rider to share a live delivery location"
     refute has_element?(tracking, "[phx-hook='DeliveryCountdown']")
 
     render_hook(view, "rider-delivery-location", %{
@@ -128,7 +128,7 @@ defmodule DealAgentWeb.DispatchFlowTest do
     )
 
     send(tracking.pid, :refresh)
-    assert render(tracking) =~ "Arrival estimate paused"
+    assert render(tracking) =~ "Live tracking is reconnecting"
     refute has_element?(tracking, "[phx-hook='DeliveryCountdown']")
     view |> element("button[phx-value-status='delivered']") |> render_click()
     send(tracking.pid, :refresh)

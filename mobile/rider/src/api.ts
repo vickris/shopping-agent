@@ -1,4 +1,4 @@
-export type Rider = {id: string; name: string; available: boolean};
+export type Rider = {id: string; name: string; available: boolean; delivery_tracking_enabled?: boolean};
 export type Offer = {id: string; order_id: string; expires_at: string; pickup: {store: string; name: string; latitude: number; longitude: number}};
 export type Job = {id: string; store: string; status: string};
 export type Session = {server: string; token: string};

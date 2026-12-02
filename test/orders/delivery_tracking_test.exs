@@ -40,6 +40,65 @@ defmodule DealAgent.DeliveryTrackingTest do
     assert moved.remaining_seconds < later.remaining_seconds
   end
 
+  test "delivery fixes are scoped to the active rider and reject stale or inaccurate GPS" do
+    alias DealAgent.{Dispatch, Orders, Repo}
+    {:ok, rider} = Dispatch.create_rider(%{"name" => "Delivery rider"})
+    {:ok, other} = Dispatch.create_rider(%{"name" => "Other rider"})
+
+    {:ok, order} =
+      Orders.place(
+        %{
+          store: "naivas",
+          products: [%{name: "Milk", packs: 1, expected_price: "100"}],
+          estimated_total: "100"
+        },
+        %{
+          "request_key" => Ecto.UUID.generate(),
+          "customer_name" => "Test",
+          "phone" => "0700000000",
+          "address" => "Test address"
+        }
+      )
+
+    Repo.update!(Ecto.Changeset.change(order, status: "out_for_delivery", rider_id: rider.id))
+    unshared_rider = rider
+    {:ok, rider} = Tracking.sharing(rider, true)
+    Phoenix.PubSub.subscribe(DealAgent.PubSub, "rider-location:#{rider.id}")
+
+    fix = %{
+      "order_id" => order.id,
+      "latitude" => -1.31,
+      "longitude" => 36.8,
+      "accuracy" => 15,
+      "timestamp" => System.system_time(:millisecond)
+    }
+
+    assert {:error, :no_active_delivery} = Tracking.delivery_location(other, fix)
+
+    assert {:error, :invalid_fix} =
+             Tracking.delivery_location(rider, Map.put(fix, "accuracy", 201))
+
+    assert {:error, :invalid_fix} =
+             Tracking.delivery_location(rider, Map.update!(fix, "timestamp", &(&1 - 120_000)))
+
+    assert {:ok, updated} = Tracking.delivery_location(rider, fix)
+    assert updated.latitude == -1.31
+    assert_receive :rider_location_updated
+
+    assert {:ok, unchanged} =
+             Tracking.delivery_location(
+               rider,
+               Map.merge(fix, %{"timestamp" => fix["timestamp"] - 10000, "latitude" => -1.5})
+             )
+
+    assert unchanged.latitude == updated.latitude
+    {:ok, rider} = Tracking.sharing(unshared_rider, false)
+    refute Repo.get!(DealAgent.Orders.Rider, rider.id).delivery_tracking_enabled
+    assert {:error, :no_active_delivery} = Tracking.delivery_location(rider, fix)
+    Repo.update!(Ecto.Changeset.change(Orders.get(order.id), status: "delivered"))
+    assert {:error, :no_active_delivery} = Tracking.delivery_location(rider, fix)
+  end
+
   test "no invented ETA before departure, without destination/GPS, or after completion" do
     now = DateTime.utc_now()
     order = %Order{status: "shopping"}

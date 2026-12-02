@@ -43,16 +43,38 @@ defmodule DealAgentWeb.OrderLive do
 
   defp mount_order(socket, order) do
     if connected?(socket), do: Process.send_after(self(), :refresh, 5000)
+    socket = assign(socket, :tracking_rider_id, nil) |> subscribe_tracking(order)
     {:ok, assign(socket, order: order, tracking: DealAgent.Delivery.Tracking.estimate(order))}
+  end
+
+  defp subscribe_tracking(socket, order) do
+    previous = socket.assigns.tracking_rider_id
+    target = if order.status in ["delivered", "cancelled"], do: nil, else: order.rider_id
+
+    if connected?(socket) and previous != target do
+      if previous, do: Phoenix.PubSub.unsubscribe(DealAgent.PubSub, "rider-location:#{previous}")
+
+      if target,
+        do: Phoenix.PubSub.subscribe(DealAgent.PubSub, "rider-location:#{target}")
+    end
+
+    assign(socket, :tracking_rider_id, target)
+  end
+
+  defp refresh_tracking(socket) do
+    order = Orders.get(socket.assigns.order.id)
+
+    socket
+    |> subscribe_tracking(order)
+    |> assign(order: order, tracking: DealAgent.Delivery.Tracking.estimate(order))
   end
 
   def handle_info(:refresh, socket) do
     Process.send_after(self(), :refresh, 5000)
-    order = Orders.get(socket.assigns.order.id)
-
-    {:noreply,
-     assign(socket, order: order, tracking: DealAgent.Delivery.Tracking.estimate(order))}
+    {:noreply, refresh_tracking(socket)}
   end
+
+  def handle_info(:rider_location_updated, socket), do: {:noreply, refresh_tracking(socket)}
 
   def handle_event("delivery-destination", attrs, socket) do
     case DealAgent.Delivery.Tracking.destination(socket.assigns.order.id, attrs) do
@@ -139,8 +161,11 @@ defmodule DealAgentWeb.OrderLive do
         <p :if={@tracking.status == :missing_destination}>
           Confirm your delivery point below to get an arrival estimate.
         </p>
-        <p :if={@tracking.status in [:location_unavailable, :location_stale]}>
-          Arrival estimate paused. Waiting for a fresh rider location.
+        <p :if={@tracking.status == :location_unavailable}>
+          Waiting for your rider to share a live delivery location.
+        </p>
+        <p :if={@tracking.status == :location_stale}>
+          Live tracking is reconnecting. Waiting for the rider’s next location update.
         </p>
         <div :if={@tracking.status == :ready}>
           <p>Rider is approximately {@tracking.distance_km} km away (straight-line distance).</p>
@@ -160,11 +185,14 @@ defmodule DealAgentWeb.OrderLive do
             Approximate estimate using 20 km/h, a road-distance allowance and a two-minute arrival buffer. Traffic is not included; the estimate updates as your rider moves.
           </p>
           <p>
-            Rider location last updated {Calendar.strftime(@tracking.updated_at, "%H:%M:%S UTC")}.
+            Rider location last updated {Calendar.strftime(
+              DateTime.add(@tracking.updated_at, 3 * 3600),
+              "%H:%M:%S EAT"
+            )}.
           </p>
         </div>
         <div
-          :if={@order.status not in ["delivered", "cancelled"]}
+          :if={@order.status not in ["delivered", "cancelled"] and is_nil(@order.delivery_latitude)}
           id="delivery-destination"
           phx-hook="DeliveryDestination"
           phx-update="ignore"
@@ -178,8 +206,20 @@ defmodule DealAgentWeb.OrderLive do
           <p data-location-status role="status"></p>
         </div>
         <p :if={not is_nil(@order.delivery_latitude)}>
-          Delivery point confirmed. Reconfirm only if the delivery point has changed.
+          Delivery point saved. Live arrival updates use your rider’s location; you do not need to keep sharing yours.
         </p>
+        <details :if={
+          not is_nil(@order.delivery_latitude) and @order.status not in ["delivered", "cancelled"]
+        }>
+          <summary>Change delivery point</summary>
+          <div id="change-delivery-destination" phx-hook="DeliveryDestination" phx-update="ignore">
+            <p>Only update this when you are at the new delivery address.</p>
+            <button type="button" data-destination-location class="rounded border p-3">
+              Use my current location
+            </button>
+            <p data-location-status role="status"></p>
+          </div>
+        </details>
       </section>
       <p :if={@order.status == "awaiting_rider" and @order.branch_id}>
         Searching for an available rider within 5 km of your supermarket. We keep checking as riders go online.

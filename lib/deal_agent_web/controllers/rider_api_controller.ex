@@ -21,7 +21,12 @@ defmodule DealAgentWeb.RiderAPIController do
       |> Enum.filter(&(&1.rider_id == rider.id and &1.status not in ["delivered", "cancelled"]))
 
     json(conn, %{
-      rider: %{id: rider.id, name: rider.name, available: rider.available},
+      rider: %{
+        id: rider.id,
+        name: rider.name,
+        available: rider.available,
+        delivery_tracking_enabled: rider.delivery_tracking_enabled
+      },
       matching: Matching.readiness(rider),
       jobs: Enum.map(jobs, &%{id: &1.id, store: &1.store, status: &1.status})
     })
@@ -39,6 +44,14 @@ defmodule DealAgentWeb.RiderAPIController do
     do: respond(conn, DealAgent.Delivery.Tracking.sharing(conn.assigns.rider, enabled))
 
   def sharing(conn, _), do: conn |> put_status(422) |> json(%{error: "invalid_sharing"})
+
+  def delivery_location(conn, attrs) do
+    case DealAgent.Delivery.Tracking.delivery_location(conn.assigns.rider, attrs) do
+      {:ok, _} -> json(conn, %{ok: true})
+      {:error, :invalid_fix} -> conn |> put_status(422) |> json(%{error: "invalid_fix"})
+      _ -> conn |> put_status(409) |> json(%{error: "delivery_tracking_stopped"})
+    end
+  end
 
   def location(conn, attrs), do: respond(conn, Matching.location(conn.assigns.rider, attrs))
 

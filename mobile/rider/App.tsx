@@ -8,8 +8,12 @@ import * as Haptics from 'expo-haptics';
 import {setAudioModeAsync, useAudioPlayer} from 'expo-audio';
 import {APIError, acknowledgeOffers, matchingMessage, liveOffers, request, serverURL, unannouncedOffers} from './src/api';
 import type {Job, Offer, Rider, Session, MatchingStatus} from './src/api';
+import {SESSION_STORAGE} from './src/session';
+import {backgroundDeliveryAvailable, restoreBackgroundDelivery, startBackgroundDelivery, stopBackgroundDelivery} from './src/backgroundDelivery';
+import type {DeliverySession} from './src/deliveryLocation';
 
-const STORAGE = 'shopping-agent-rider-session';
+const STORAGE = SESSION_STORAGE;
+const keychain = {keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY};
 const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL || 'https://deal-agent-beta.onrender.com';
 
 export default function App() {
@@ -35,15 +39,19 @@ export default function App() {
   const polling = useRef(false);
   const needsOffline = useRef(true);
   const deliveryTracking = useRef(false);
+  const backgroundDelivery = useRef<DeliverySession | null>(null);
+  const deliveryOperation = useRef(false);
+  const [backgroundTracking, setBackgroundTracking] = useState(false);
   const deliveryStopPending = useRef(false);
   const [sharingDelivery, setSharingDelivery] = useState(false);
 
   useEffect(() => {
     setAudioModeAsync({playsInSilentMode: true, shouldPlayInBackground: false}).catch(() => {});
-    SecureStore.getItemAsync(STORAGE).then(raw => {
+    SecureStore.getItemAsync(STORAGE).then(async raw => {
       if (raw) {
         const saved = JSON.parse(raw) as Session;
         if (saved.token?.length === 43 && serverURL(saved.server) === saved.server) {
+          await SecureStore.setItemAsync(STORAGE, JSON.stringify(saved), keychain);
           setSession(saved); setServer(saved.server);
         }
       }
@@ -53,9 +61,11 @@ export default function App() {
   }, []);
 
   function report(error: unknown) {
-    setMessage(error instanceof APIError ? error.message : error instanceof Error && error.message.startsWith('Location') ? error.message : 'Connection failed. Check your server address and connection.');
+    setMessage(error instanceof APIError ? error.message : error instanceof Error && (error.message.startsWith('Location') || error.message.startsWith('Background')) ? error.message : 'Connection failed. Check your server address and connection.');
     if (error instanceof APIError && error.status === 401) {
       epoch.current++; online.current = false; deliveryTracking.current = false; setSharingDelivery(false);
+      backgroundDelivery.current = null; setBackgroundTracking(false);
+      void stopBackgroundDelivery().catch(() => {});
       setSession(null); setRider(null); setOffers([]); setJobs([]);
       SecureStore.deleteItemAsync(STORAGE).catch(() => {});
     }
@@ -74,7 +84,9 @@ export default function App() {
       ]);
       if (generation !== epoch.current || !active.current || !shouldShare()) throw new Error('Location sharing paused. Keep the app open.');
       if (position.coords.accuracy == null || position.coords.accuracy > 200) throw new Error('Location is too approximate. Enable precise location and try again.');
-      await request(s, '/location', 'POST', {latitude: position.coords.latitude, longitude: position.coords.longitude});
+      const config = backgroundDelivery.current;
+      await request(s, config ? '/delivery-location' : '/location', 'POST', {latitude: position.coords.latitude, longitude: position.coords.longitude,
+        ...(config ? {order_id: config.orderId, accuracy: position.coords.accuracy, timestamp: position.timestamp} : {})});
       lastGPS.current = Date.now();
     } finally {if (timeout) clearTimeout(timeout);}
   }
@@ -87,7 +99,7 @@ export default function App() {
   }
 
   async function refresh(s: Session, generation: number) {
-    if (polling.current || !active.current) return;
+    if (polling.current || deliveryOperation.current || !active.current) return;
     polling.current = true;
     try {
       if (deliveryStopPending.current) {
@@ -96,15 +108,21 @@ export default function App() {
       }
       if (needsOffline.current) {
         await goOffline(s);
-        await request(s, '/delivery-sharing', 'POST', {enabled: false});
-        deliveryStopPending.current = false;
+        const restored = await restoreBackgroundDelivery(s);
         if (generation !== epoch.current || !active.current) return;
+        backgroundDelivery.current = restored; setBackgroundTracking(Boolean(restored));
+        deliveryTracking.current = Boolean(restored); setSharingDelivery(Boolean(restored));
+        if (!restored) await request(s, '/delivery-sharing', 'POST', {enabled: false});
+        deliveryStopPending.current = false;
         needsOffline.current = false;
         setSynced(true);
       }
       if ((online.current || deliveryTracking.current) && Date.now() - lastGPS.current > 25000) {
         try {await updateGPS(s, generation, () => online.current || deliveryTracking.current);}
-        catch (error) {deliveryTracking.current = false; setSharingDelivery(false); await request(s, '/delivery-sharing', 'POST', {enabled: false}).catch(() => {}); await goOffline(s).catch(() => {}); throw error;}
+        catch (error) {
+          if (!backgroundDelivery.current) {deliveryTracking.current = false; setSharingDelivery(false); await request(s, '/delivery-sharing', 'POST', {enabled: false}).catch(() => {});}
+          await goOffline(s).catch(() => {}); throw error;
+        }
       }
       const me = await request<{rider: Rider; jobs: Job[]; matching?: MatchingStatus}>(s, '/me');
       const result = await request<{offers: Offer[]}>(s, '/offers');
@@ -112,8 +130,10 @@ export default function App() {
       setRider({...me.rider, available: online.current && me.rider.available});
       setJobs(me.jobs);
       setMatching(me.matching);
-      if (deliveryTracking.current && !me.jobs.some(job => job.status === 'out_for_delivery')) {
+      if (deliveryTracking.current && (!me.jobs.some(job => job.status === 'out_for_delivery') || (backgroundDelivery.current && me.rider.delivery_tracking_enabled === false))) {
         deliveryTracking.current = false; setSharingDelivery(false);
+        backgroundDelivery.current = null; setBackgroundTracking(false);
+        await stopBackgroundDelivery();
         await request(s, '/delivery-sharing', 'POST', {enabled: false});
       }
       const pending = online.current ? liveOffers(result.offers) : [];
@@ -142,11 +162,13 @@ export default function App() {
       needsOffline.current = true;
       setSynced(false);
       if (!active.current) {
-        if (deliveryTracking.current) request(session, '/delivery-sharing', 'POST', {enabled: false}).catch(() => {});
-        deliveryTracking.current = false; setSharingDelivery(false);
+        if (!backgroundDelivery.current) {
+          if (deliveryTracking.current) request(session, '/delivery-sharing', 'POST', {enabled: false}).catch(() => {});
+          deliveryTracking.current = false; setSharingDelivery(false);
+        }
         setSynced(false);
         goOffline(session).catch(() => {});
-        setMessage('You are offline. Keep the app open and go available to receive offers.');
+        setMessage(backgroundDelivery.current ? 'Delivery tracking continues in the background. You are offline for new shopping offers.' : 'You are offline. Keep the app open and go available to receive offers.');
       } else {
         refresh(session, generation);
       }
@@ -160,7 +182,7 @@ export default function App() {
       const origin = serverURL(server);
       const result = await request<{token: string; rider: Rider}>({server: origin, token: ''}, '/mobile/session', 'POST', {code: code.trim()});
       const saved = {server: origin, token: result.token};
-      try {await SecureStore.setItemAsync(STORAGE, JSON.stringify(saved));}
+      try {await SecureStore.setItemAsync(STORAGE, JSON.stringify(saved), keychain);}
       catch (error) {await request(saved, '/mobile/session', 'DELETE').catch(() => {}); throw error;}
       setSession(saved); setRider(result.rider); setCode('');
       setMessage('Connected. Go available when you are ready to shop.');
@@ -191,13 +213,24 @@ export default function App() {
 
   async function shareDeliveryLocation() {
     if (!session) return;
-    setBusy(true);
+    setBusy(true); deliveryOperation.current = true;
     try {
       if (deliveryTracking.current) {
         deliveryTracking.current = false; deliveryStopPending.current = true; setSharingDelivery(false);
-        await request(session, '/delivery-sharing', 'POST', {enabled: false});
+        backgroundDelivery.current = null; setBackgroundTracking(false);
+        try {await stopBackgroundDelivery();}
+        finally {await request(session, '/delivery-sharing', 'POST', {enabled: false});}
         deliveryStopPending.current = false;
         setMessage('Delivery location sharing stopped.');
+        return;
+      }
+      if (await backgroundDeliveryAvailable()) {
+        const job = jobs.find(job => job.status === 'out_for_delivery');
+        if (!job) throw new Error('Location tracking needs an active delivery.');
+        const config = await startBackgroundDelivery(session, job.id);
+        backgroundDelivery.current = config; setBackgroundTracking(true);
+        deliveryTracking.current = true; setSharingDelivery(true);
+        setMessage('Live delivery tracking enabled. Location updates continue when you switch apps or lock the phone.');
         return;
       }
       const permission = await Location.requestForegroundPermissionsAsync();
@@ -212,7 +245,7 @@ export default function App() {
       deliveryTracking.current = true; setSharingDelivery(true);
       setMessage('Sharing delivery location. Keep this app open so the customer receives arrival updates.');
     } catch (error) {report(error);}
-    finally {setBusy(false);}
+    finally {deliveryOperation.current = false; setBusy(false);}
   }
 
   async function reply(offer: Offer, action: 'accept' | 'decline') {
@@ -228,14 +261,16 @@ export default function App() {
 
   async function logout() {
     if (!session) return;
-    setBusy(true);
+    setBusy(true); deliveryOperation.current = true; online.current = false; needsOffline.current = true;
     try {
-      await request(session, '/mobile/session', 'DELETE');
+      deliveryTracking.current = false; backgroundDelivery.current = null; setSharingDelivery(false); setBackgroundTracking(false);
+      try {await stopBackgroundDelivery();}
+      finally {await request(session, '/mobile/session', 'DELETE');}
       await SecureStore.deleteItemAsync(STORAGE);
       epoch.current++; online.current = false; deliveryTracking.current = false; setSharingDelivery(false);
       setSession(null); setRider(null); setOffers([]); setJobs([]); setMessage('Signed out.');
     } catch (error) {report(error);}
-    finally {setBusy(false);}
+    finally {deliveryOperation.current = false; setBusy(false);}
   }
 
   function open(path: string) {
@@ -271,8 +306,8 @@ export default function App() {
       {jobs.map(job => <View key={job.id} style={styles.status}><Text style={styles.heading}>Current job · {job.store}</Text><Text>{job.status.replaceAll('_', ' ')} · {job.id.slice(0, 8)}</Text></View>)}
       {jobs.length === 0 && offers.length === 0 && <Text style={styles.body}>{rider?.available ? matchingMessage(matching) : 'Go available near a configured pickup branch to start receiving offers.'}</Text>}
       {jobs.some(job => job.status === 'out_for_delivery') && <>
-        <Text style={styles.body}>Share your location with the delivery service so your customer can see distance and an approximate arrival countdown.</Text>
-        {button(sharingDelivery ? 'Stop sharing delivery location' : 'Share delivery location', shareDeliveryLocation)}
+        <Text style={styles.body}>{backgroundTracking ? 'Live delivery tracking is on, including while the phone is locked. It stops when the delivery ends or you turn sharing off.' : 'Enable live delivery tracking so your customer receives arrival updates. Allow background location when prompted. Expo Go requires this app to remain open.'}</Text>
+        {button(sharingDelivery ? 'Stop sharing delivery location' : 'Enable live delivery tracking', shareDeliveryLocation)}
       </>}
       {button('Open rider dashboard', () => open('/rider/dashboard'), true)}
       {button('Test alert sound', () => {player.seekTo(0).then(() => player.play()).catch(report); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});}, true)}

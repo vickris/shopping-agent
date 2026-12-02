@@ -30,7 +30,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Share your location while available to receive nearby shopping offers."
+          "locationWhenInUsePermission": "Share your location while available to receive nearby shopping offers.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "Share your location during an active delivery, including when the phone is locked, so your customer can track arrival."
         }
       ],
       [

@@ -26,6 +26,7 @@ defmodule DealAgentWeb.Router do
     get "/api/rider/me", RiderAPIController, :me
     delete "/api/rider/mobile/session", RiderAPIController, :logout
     post "/api/rider/delivery-sharing", RiderAPIController, :sharing
+    post "/api/rider/delivery-location", RiderAPIController, :delivery_location
     post "/api/rider/location", RiderAPIController, :location
     post "/api/rider/availability", RiderAPIController, :availability
     get "/api/rider/offers", RiderAPIController, :offers

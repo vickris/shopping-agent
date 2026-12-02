@@ -22,6 +22,7 @@ defmodule DealAgent.Dispatch.Matching do
     )
     |> Ecto.Changeset.put_change(:location_updated_at, now())
     |> Repo.update(log: false)
+    |> DealAgent.Delivery.Tracking.broadcast_result()
   end
 
   def set_branch(order_id, branch_id) do
