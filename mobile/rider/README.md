@@ -3,7 +3,9 @@
 One Expo / React Native app for iPhone and Android. It uses the existing customer
 Google/phone identity and rider approval workflow. No Google client secret is
 bundled in the app. This checkpoint polls for offers while the app is open,
-plays a bundled alert sound and vibrates for each new unexpired offer. It does
+loops the bundled alert sound while an offer is waiting and vibrates for each
+new unexpired offer. Ringing stops on response, expiry, going offline or leaving
+the app. The alert sound test rings for six seconds. It does
 not send APNs/FCM notifications. An installed development build supports explicit
 background location sharing for an active delivery; Expo Go remains foreground-only.
 

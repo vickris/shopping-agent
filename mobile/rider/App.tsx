@@ -29,6 +29,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [synced, setSynced] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [previewUntil, setPreviewUntil] = useState(0);
   const player = useAudioPlayer(require('./assets/offer-ping.wav'));
   const active = useRef(AppState.currentState === 'active');
   const online = useRef(false);
@@ -44,6 +45,18 @@ export default function App() {
   const [backgroundTracking, setBackgroundTracking] = useState(false);
   const deliveryStopPending = useRef(false);
   const [sharingDelivery, setSharingDelivery] = useState(false);
+
+  const ringing = Boolean(session && synced && !busy && active.current &&
+    (previewUntil > now || (rider?.available && liveOffers(offers, now).length > 0)));
+
+  useEffect(() => {
+    let cancelled = false;
+    player.loop = ringing;
+    if (ringing) {
+      player.seekTo(0).then(() => {if (!cancelled) player.play();}).catch(() => {});
+    } else player.pause();
+    return () => {cancelled = true; player.pause(); player.loop = false;};
+  }, [ringing, player]);
 
   useEffect(() => {
     setAudioModeAsync({playsInSilentMode: true, shouldPlayInBackground: false}).catch(() => {});
@@ -140,7 +153,6 @@ export default function App() {
       setOffers(pending);
       void acknowledgeOffers(s, pending, receipts.current);
       if (unannouncedOffers(pending, seen.current).length) {
-        player.seekTo(0).then(() => player.play()).catch(() => {});
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         setMessage('New shopping request nearby. Respond before the offer expires.');
       }
@@ -162,6 +174,7 @@ export default function App() {
       needsOffline.current = true;
       setSynced(false);
       if (!active.current) {
+        player.pause(); setPreviewUntil(0);
         if (!backgroundDelivery.current) {
           if (deliveryTracking.current) request(session, '/delivery-sharing', 'POST', {enabled: false}).catch(() => {});
           deliveryTracking.current = false; setSharingDelivery(false);
@@ -250,6 +263,7 @@ export default function App() {
 
   async function reply(offer: Offer, action: 'accept' | 'decline') {
     if (!session) return;
+    player.pause(); setPreviewUntil(0);
     setBusy(true);
     try {
       await request(session, `/offers/${offer.id}`, 'POST', {action});
@@ -310,7 +324,7 @@ export default function App() {
         {button(sharingDelivery ? 'Stop sharing delivery location' : 'Enable live delivery tracking', shareDeliveryLocation)}
       </>}
       {button('Open rider dashboard', () => open('/rider/dashboard'), true)}
-      {button('Test alert sound', () => {player.seekTo(0).then(() => player.play()).catch(report); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});}, true)}
+      {button('Test alert sound', () => {setPreviewUntil(Date.now() + 6000); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});}, true)}
       {button('Logout', logout, true)}
     </>}
     <Text style={styles.footer}>First checkpoint: alerts while the app is open. Background notifications and payments are not enabled.</Text>
