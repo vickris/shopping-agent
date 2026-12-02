@@ -234,9 +234,10 @@ defmodule DealAgentWeb.OrderLive do
       </p>
       <button
         :if={@order.status == "at_counter" and not @order.counter_approved}
+        id="counter-approval"
         phx-click="approve-counter"
         phx-value-amount={to_string(@order.actual_total)}
-        class="underline"
+        class="rounded bg-blue-800 px-4 py-2 font-semibold text-white"
       >
         Approve counter total of KES {@order.actual_total}
       </button>

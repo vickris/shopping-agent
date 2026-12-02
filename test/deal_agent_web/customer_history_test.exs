@@ -50,6 +50,30 @@ defmodule DealAgentWeb.CustomerHistoryTest do
     assert {:error, {:redirect, %{to: "/sign-in"}}} = live(other_conn, "/orders/#{token}")
   end
 
+  test "pending counter approval is easy to find from the order summary", %{conn: conn} do
+    {conn, owner} = log_in_customer(conn)
+    {:ok, order} = Orders.place_for(owner, plan(), attrs())
+
+    order
+    |> Ecto.Changeset.change(status: "at_counter", actual_total: Decimal.new("200"))
+    |> DealAgent.Repo.update!()
+
+    {:ok, history, _} = live(conn, "/account/orders")
+
+    assert has_element?(
+             history,
+             "#history-order-#{order.id} a[href='/account/orders/#{order.id}#counter-approval']",
+             "Review and approve counter total"
+           )
+
+    {:ok, details, _} = live(conn, "/account/orders/#{order.id}")
+    details |> element("#counter-approval", "Approve counter total of KES 200") |> render_click()
+    assert Orders.get(order.id).counter_approved
+    {:ok, updated, _} = live(conn, "/account/orders")
+    refute has_element?(updated, "a[href='/account/orders/#{order.id}#counter-approval']")
+    assert has_element?(updated, "#history-order-#{order.id}", "approved")
+  end
+
   test "sign-in preserves the frozen guest basket and attaches the new order to the account", %{
     conn: conn
   } do

@@ -66,6 +66,13 @@ defmodule DealAgentWeb.CustomerOrdersLive do
             else: "awaiting approval"}
         </p>
         <p class="text-sm text-gray-600">Delivery fee and payment arrangement pending.</p>
+        <a
+          :if={order.status == "at_counter" and not order.counter_approved and order.actual_total}
+          href={"/account/orders/#{order.id}#counter-approval"}
+          class="inline-flex rounded bg-blue-800 px-4 py-2 font-semibold text-white"
+        >
+          Review and approve counter total
+        </a>
         <a href={"/account/orders/#{order.id}/reorder"} class="underline font-semibold">
           Reorder original basket
         </a>
