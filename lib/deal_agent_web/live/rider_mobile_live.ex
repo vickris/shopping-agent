@@ -20,16 +20,16 @@ defmodule DealAgentWeb.RiderMobileLive do
 
   def render(assigns) do
     ~H"""
-    <section class="mx-auto max-w-lg p-6 space-y-5">
-      <h1 class="text-3xl font-bold">Connect your rider app</h1>
+    <section class="service-page service-onboarding">
+      <h1 class="service-onboarding-title">Connect your rider app</h1>
       <p>
         Sign in with Google or your phone, apply to become a rider, then wait for administrator approval.
       </p>
-      <a href="/rider/register" class="underline">Rider application and approval status</a>
+      <a href="/rider/register" class="service-text-link">Rider application and approval status</a>
       <p>
         Once approved, create a sign-in code and paste it into the rider app. Each code works once and expires after five minutes. Keep it private.
       </p>
-      <button phx-click="create-code" class="rounded bg-blue-800 p-3 text-white">
+      <button phx-click="create-code" class="service-button service-primary">
         Create app sign-in code
       </button>
       <div :if={@code} class="space-y-2">
@@ -41,7 +41,7 @@ defmodule DealAgentWeb.RiderMobileLive do
           readonly
           autocomplete="off"
           spellcheck="false"
-          class="w-full rounded border p-3"
+          class="service-input"
         />
         <p>
           Creating another code replaces this one. The app keeps your sign-in securely on your phone.

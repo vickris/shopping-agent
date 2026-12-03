@@ -23,7 +23,16 @@ defmodule DealAgentWeb.Router do
     pipe_through :api
     get "/health", HealthController, :show
     post "/api/rider/mobile/session", RiderMobileSessionController, :create
+    post "/api/rider/account/code", RiderAccountController, :request_code
+    post "/api/rider/account/verify", RiderAccountController, :verify
+    get "/api/rider/account", RiderAccountController, :show
+    post "/api/rider/account/application", RiderAccountController, :apply
+    delete "/api/rider/account", RiderAccountController, :logout
     get "/api/rider/me", RiderAPIController, :me
+    get "/api/rider/jobs", RiderAPIController, :jobs
+    get "/api/rider/jobs/:id", RiderAPIController, :job
+    post "/api/rider/jobs/:id/advance", RiderAPIController, :advance
+    post "/api/rider/jobs/:id/items/:index", RiderAPIController, :item
     delete "/api/rider/mobile/session", RiderAPIController, :logout
     post "/api/rider/delivery-sharing", RiderAPIController, :sharing
     post "/api/rider/delivery-location", RiderAPIController, :delivery_location

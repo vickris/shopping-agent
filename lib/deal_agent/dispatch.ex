@@ -59,6 +59,18 @@ defmodule DealAgent.Dispatch do
     )
   end
 
+  def assigned_jobs(rider, history \\ false) do
+    query =
+      from o in Order, where: o.rider_id == ^rider.id, order_by: [desc: o.inserted_at], limit: 50
+
+    query =
+      if history,
+        do: from(o in query, where: o.status in ["delivered", "cancelled"]),
+        else: from(o in query, where: o.status not in ["delivered", "cancelled"])
+
+    Repo.all(query)
+  end
+
   def accept(id, rider_id) do
     Repo.transaction(fn ->
       Ecto.Adapters.SQL.query!(Repo, "SELECT pg_advisory_xact_lock(73419025)", [], log: false)

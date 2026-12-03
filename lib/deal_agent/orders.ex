@@ -13,10 +13,19 @@ defmodule DealAgent.Orders do
   def list, do: Repo.all(from o in Order, order_by: [desc: o.inserted_at], limit: 100)
   def get(id), do: Repo.get(Order, id)
 
-  def list_for_customer(customer_id, page \\ 1) do
+  def list_for_customer(customer_id, page \\ 1, filter \\ "all") do
+    query = from o in Order, where: o.customer_id == ^customer_id
+
+    query =
+      case filter do
+        "active" -> from o in query, where: o.status not in ["delivered", "cancelled"]
+        "delivered" -> from o in query, where: o.status == "delivered"
+        "cancelled" -> from o in query, where: o.status == "cancelled"
+        _ -> query
+      end
+
     Repo.all(
-      from o in Order,
-        where: o.customer_id == ^customer_id,
+      from o in query,
         order_by: [desc: o.inserted_at, desc: o.id],
         limit: 20,
         offset: ^((page - 1) * 20)

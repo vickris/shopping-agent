@@ -60,3 +60,16 @@ test('offer receipts retry failures and acknowledge each offer once', async () =
     assert.equal(calls, 2);
   } finally {globalThis.fetch = original;}
 });
+
+test('job actions surface server approval requirements without exposing session data', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, 'https://example.test/api/rider/jobs/job-1/advance');
+      assert.equal(options?.method, 'POST');
+      assert.deepEqual(JSON.parse(options?.body as string), {status: 'out_for_delivery', confirmed: true});
+      return new Response(JSON.stringify({error: 'counter_approval_pending'}), {status: 409});
+    };
+    await assert.rejects(request({server: 'https://example.test', token: 'private-session'}, '/jobs/job-1/advance', 'POST', {status: 'out_for_delivery', confirmed: true}), (error: unknown) => error instanceof APIError && /customer to approve/.test(error.message) && !error.message.includes('private-session'));
+  } finally {globalThis.fetch = original;}
+});

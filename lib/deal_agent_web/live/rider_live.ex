@@ -1,6 +1,7 @@
 defmodule DealAgentWeb.RiderLive do
   use DealAgentWeb, :live_view
   alias DealAgent.Dispatch
+  import DealAgentWeb.FulfillmentUI
 
   def mount(%{} = params, session, socket) when not is_map_key(params, "token") do
     case DealAgent.Accounts.Roles.rider_for(socket.assigns.current_customer) do
@@ -156,14 +157,33 @@ defmodule DealAgentWeb.RiderLive do
 
   def render(assigns) do
     ~H"""
-    <main class="mx-auto max-w-2xl p-5 space-y-6">
+    <section class="service-page" aria-labelledby="rider-title">
+      <div class="service-heading">
+        <div>
+          <p class="service-eyebrow">RIDER WORKSPACE</p>
+          <h1 id="rider-title">{@rider.name}’s rider board</h1>
+          <p>Manage your pickups, shopping lists, and deliveries.</p>
+        </div>
+        <button
+          id="rider-availability"
+          phx-click="availability"
+          class="service-button service-primary"
+        >
+          {if @rider.available, do: "Go offline", else: "Go available"}
+        </button>
+      </div>
+      <div class="service-workday">
+        <span class="service-status">
+          {if @rider.available, do: "Available for requests", else: "Offline"}
+        </span><span>{Enum.count(@jobs, &(&1.rider_id == @rider.id and &1.status not in ["delivered", "cancelled"]))} active jobs</span><span>New offers within 5 km of pickup</span>
+      </div>
       <section
         :for={offer <- @offers}
         id={"shopping-offer-#{offer.id}"}
         phx-mounted={JS.push("offer-seen", value: %{id: offer.id})}
         role="alert"
         aria-live="assertive"
-        class="rounded border-2 border-blue-700 bg-blue-50 p-4"
+        class="service-card service-offer service-card-pad"
       >
         <h2>New shopping offer</h2>
         <p>
@@ -177,25 +197,25 @@ defmodule DealAgentWeb.RiderLive do
             DateTime.diff(offer.expires_at, DealAgent.Dispatch.Matching.now())
           )} seconds remaining to respond. Customer details appear after acceptance.
         </p>
-        <button phx-click="offer" phx-value-offer_id={offer.id} phx-value-action="accept">
+        <button
+          class="service-button"
+          phx-click="offer"
+          phx-value-offer_id={offer.id}
+          phx-value-action="accept"
+        >
           Accept shopping offer
         </button>
-        <button phx-click="offer" phx-value-offer_id={offer.id} phx-value-action="decline">
+        <button
+          class="service-button"
+          phx-click="offer"
+          phx-value-offer_id={offer.id}
+          phx-value-action="decline"
+        >
           Decline
         </button>
       </section>
-      <h1 class="text-2xl font-bold">{@rider.name}’s rider board</h1>
-      <button
-        id="rider-availability"
-        phx-click="availability"
-        class="rounded bg-blue-800 p-3 text-white"
-      >
-        {if @rider.available, do: "Go offline", else: "Go available"}
-      </button>
-      <p>
-        Available riders see new order offers here. Accepting reserves the job. Updates refresh every five seconds.
-      </p>
-      <section class="rounded border p-4 space-y-3" id="rider-location">
+      <details class="service-card service-card-pad rider-location-settings" id="rider-location">
+        <summary>Dispatch location settings</summary>
         <h2 class="font-semibold">Your dispatch location</h2>
         <p>
           For local testing, enter a position near the pickup branch. This form does not track your phone automatically.
@@ -235,20 +255,28 @@ defmodule DealAgentWeb.RiderLive do
         <p>
           Matching uses a 5 km straight-line radius around the pickup branch. Being nearby does not guarantee an offer: the nearest eligible rider is offered first.
         </p>
-      </section>
-      <p :if={@jobs == []}>No jobs available.</p>
+      </details>
+      <div :if={@jobs == []} class="service-empty">
+        <.icon name="hero-shopping-bag" class="h-10 w-10" />
+        <h2>No jobs available.</h2>
+        <p>Go available near a pickup branch. New shopping requests will appear here.</p>
+      </div>
       <article
         :for={order <- @jobs}
         id={"rider-order-#{order.id}"}
-        class="rounded border p-4 space-y-4"
+        class="service-card service-card-pad rider-job"
       >
-        <h2 class="font-bold">{order.store} · {DealAgentWeb.OrderLive.status_label(order.status)}</h2>
+        <div class="service-section-heading">
+          <h2>{String.capitalize(order.store)} · Order {String.slice(order.id, 0, 8)}</h2>
+          <.status_badge status={order.status} />
+        </div>
+        <.order_progress status={order.status} />
         <p>Groceries estimate: KES {order.estimated_total}</p>
         <button
           :if={order.status == "awaiting_rider"}
           phx-click="accept"
           phx-value-id={order.id}
-          class="rounded bg-blue-800 p-3 text-white"
+          class="service-button service-primary"
         >
           Accept order
         </button>
@@ -256,11 +284,7 @@ defmodule DealAgentWeb.RiderLive do
           <p>{order.customer_name} · {order.phone}</p>
           <p>Deliver to: {order.address}</p>
           <p>{order.instructions}</p>
-          <div
-            id={"rider-basket-totals-#{order.id}"}
-            class="rounded bg-blue-50 p-3 space-y-2"
-            aria-live="polite"
-          >
+          <div id={"rider-basket-totals-#{order.id}"} class="service-callout" aria-live="polite">
             <p>
               Current basket subtotal: KES {DealAgentWeb.OrderLive.money(
                 DealAgent.Fulfillment.subtotal(order.items)
@@ -273,10 +297,7 @@ defmodule DealAgentWeb.RiderLive do
             </p>
             <p>Approved removals are excluded. Replacement prices apply after customer approval.</p>
           </div>
-          <div
-            :for={{item, index} <- Enum.with_index(order.items)}
-            class="rounded border p-3 space-y-2"
-          >
+          <div :for={{item, index} <- Enum.with_index(order.items)} class="service-item-row">
             <p>
               {item["packs"]} × {item["name"]} · KES {item["expected_price"]} per pack · {item[
                 "fulfillment"
@@ -294,7 +315,7 @@ defmodule DealAgentWeb.RiderLive do
                 phx-value-index={index}
                 phx-value-action="collect"
                 disabled={not is_nil(item["proposal"]) or item["fulfillment"] == "omitted"}
-                class="underline"
+                class="service-button"
               >
                 Mark collected
               </button>
@@ -303,7 +324,7 @@ defmodule DealAgentWeb.RiderLive do
                 phx-value-order_id={order.id}
                 phx-value-index={index}
                 phx-value-action="unavailable"
-                class="underline"
+                class="service-button"
               >
                 Unavailable · ask to remove
               </button>
@@ -318,7 +339,7 @@ defmodule DealAgentWeb.RiderLive do
                     name="name"
                     required
                     maxlength="200"
-                    class="block rounded border"
+                    class="service-input"
                   />
                 </label>
                 <label>
@@ -329,7 +350,7 @@ defmodule DealAgentWeb.RiderLive do
                     max="99999999.99"
                     step="0.01"
                     required
-                    class="block rounded border"
+                    class="service-input"
                   />
                 </label>
                 <.button>Request customer approval</.button>
@@ -344,7 +365,7 @@ defmodule DealAgentWeb.RiderLive do
             phx-click="advance"
             phx-value-order_id={order.id}
             phx-value-status="shopping"
-            class="underline"
+            class="service-button"
           >
             Start shopping
           </button>
@@ -389,7 +410,7 @@ defmodule DealAgentWeb.RiderLive do
               phx-value-order_id={order.id}
               phx-value-status="out_for_delivery"
               data-confirm="Have the purchase and payment arrangement been confirmed with operations?"
-              class="underline"
+              class="service-button"
             >
               Purchase confirmed · start delivery
             </button>
@@ -404,7 +425,7 @@ defmodule DealAgentWeb.RiderLive do
             <p>
               Share your location with our service so this customer can see delivery distance and an approximate arrival countdown. Keep this page open.
             </p>
-            <button type="button" class="rounded bg-blue-800 p-3 text-white">
+            <button type="button" class="service-button service-primary">
               Share live delivery location
             </button>
             <p data-tracking-status role="status">Location sharing is off.</p>
@@ -415,13 +436,13 @@ defmodule DealAgentWeb.RiderLive do
             phx-value-order_id={order.id}
             phx-value-status="delivered"
             data-confirm="Has the customer received this order?"
-            class="underline"
+            class="service-button"
           >
             Confirm delivered
           </button>
         </div>
       </article>
-    </main>
+    </section>
     """
   end
 end

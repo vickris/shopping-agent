@@ -1,12 +1,26 @@
 export type Rider = {id: string; name: string; available: boolean; delivery_tracking_enabled?: boolean};
 export type Offer = {id: string; order_id: string; expires_at: string; pickup: {store: string; name: string; latitude: number; longitude: number}};
-export type Job = {id: string; store: string; status: string};
-export type Session = {server: string; token: string};
+export type JobItem = {name: string; packs: number; expected_price: string; line_total: string; fulfillment?: string; proposal?: {id: string; kind: 'omit' | 'replace'; name?: string; price?: string}};
+export type Job = {id: string; store: string; status: string; pickup_branch_name?: string | null; customer_name?: string; phone?: string; address?: string; instructions?: string; items?: JobItem[]; estimated_total?: string; actual_total?: string | null; subtotal?: string; collected_subtotal?: string; items_complete?: boolean; counter_approved?: boolean; inserted_at?: string};
+export type AccountProfile = {name: string | null; phone: string | null; rider_status: 'not_applied' | 'pending' | 'approved' | 'rejected'};
+export type Session = {server: string; token: string; kind?: 'account' | 'rider'};
 
 export class APIError extends Error {
   status: number;
-  constructor(status: number) {
-    super(status === 401 ? 'Sign in again. Your code or app session has expired.' : status === 404 ? 'This server needs the rider app update before you can connect.' : status === 409 ? 'This offer or action is no longer available. Refresh and try again.' : 'Could not reach the server. Check your connection and try again.');
+  constructor(status: number, reason?: string) {
+    super(status === 401 ? 'Sign in again. Your code or app session has expired.' : status === 404 ? 'This server needs the rider workspace update. Ask the app owner to deploy the latest backend.' : status === 409 ? 'This offer or action is no longer available. Refresh and try again.' : 'Could not reach the server. Check your connection and try again.');
+    const messages: Record<string, string> = {
+      invalid_code: 'That code is invalid or expired. Request another code and try again.',
+      invalid_phone: 'Enter a valid phone number, for example 0712 345 678.',
+      sms_unavailable: 'SMS sign-in is unavailable right now. Try again later or connect with an existing app code.',
+      rate_limited: 'Too many code requests. Please try again later.',
+      items_incomplete: 'Collect each item or wait for approval to remove it before going to the counter.',
+      approval_pending: 'Wait for the customer to approve this item change.',
+      counter_approval_pending: 'Wait for the customer to approve the counter total before starting delivery.',
+      invalid_replacement: 'Enter an item name and a valid price per pack.',
+      invalid_price: 'Enter a valid price per pack.',
+    };
+    if (reason && messages[reason]) this.message = messages[reason];
     this.status = status;
   }
 }
@@ -27,7 +41,10 @@ export async function request<T>(session: Session, path: string, method = 'GET',
       headers: {'Content-Type': 'application/json', ...(session.token ? {Authorization: `Bearer ${session.token}`} : {})},
       ...(body === undefined ? {} : {body: JSON.stringify(body)}),
     });
-    if (!response.ok) throw new APIError(response.status);
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new APIError(response.status, typeof error.error === 'string' ? error.error : undefined);
+    }
     return await response.json();
   } finally { clearTimeout(timer); }
 }

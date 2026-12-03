@@ -11,8 +11,8 @@ defmodule DealAgentWeb.RiderRegistrationLive do
 
   def render(assigns) do
     ~H"""
-    <section class="mx-auto max-w-lg p-6 space-y-5">
-      <h1 class="text-3xl font-bold">Become a rider</h1>
+    <section class="service-page service-onboarding">
+      <h1 class="service-onboarding-title">Become a rider</h1>
       <p>
         Use your existing phone or Google account. An administrator must approve your application before you receive shopping jobs.
       </p>
@@ -20,18 +20,22 @@ defmodule DealAgentWeb.RiderRegistrationLive do
       <button
         :if={@current_customer.rider_status in ["not_applied", "rejected"]}
         phx-click="apply"
-        class="rounded bg-blue-800 p-3 text-white"
+        class="service-button service-primary"
       >
         Apply to become a rider
       </button>
       <p :if={@current_customer.rider_status == "pending"}>
         Your application is awaiting administrator approval. Refresh this page after approval.
       </p>
-      <a :if={@current_customer.rider_status == "approved"} href="/rider/dashboard" class="underline">
+      <a
+        :if={@current_customer.rider_status == "approved"}
+        href="/rider/dashboard"
+        class="service-text-link"
+      >
         Open rider dashboard
       </a>
-      <a href="/rider/mobile" class="underline">Connect the rider mobile app</a>
-      <a href="/account/orders" class="underline">My orders</a>
+      <a href="/rider/mobile" class="service-text-link">Connect the rider mobile app</a>
+      <a href="/account/orders" class="service-text-link">My orders</a>
     </section>
     """
   end

@@ -1,13 +1,14 @@
-# Shopping Agent Rider — foreground offer checkpoint
+# Shopping Agent Rider
 
-One Expo / React Native app for iPhone and Android. It uses the existing customer
-Google/phone identity and rider approval workflow. No Google client secret is
-bundled in the app. This checkpoint polls for offers while the app is open,
-loops the bundled alert sound while an offer is waiting and vibrates for each
-new unexpired offer. Ringing stops on response, expiry, going offline or leaving
-the app. The alert sound test rings for six seconds. It does
-not send APNs/FCM notifications. An installed development build supports explicit
-background location sharing for an active delivery; Expo Go remains foreground-only.
+A native Expo / React Native workspace for iPhone and Android. Riders sign in
+with their verified phone, apply and check approval status, receive nearby
+shopping offers, collect items, request substitutions, submit counter totals,
+complete deliveries and review job history without opening a webpage.
+The app retains the existing green, navy and neutral palette.
+
+Foreground offers use sound and haptics. An installed development build supports
+explicit background location sharing during an active delivery; Expo Go remains
+foreground-only. APNs/FCM push notifications and in-app payments are not enabled.
 
 ## Start the app
 
@@ -46,31 +47,35 @@ Native signing and installing on a device are manual steps.
 
 ## Connect your rider
 
-1. Deploy the backend commit and run `mix ecto.migrate` (Render's existing
-   pre-deploy migration command handles this). The currently deployed service
-   will not recognize the new app endpoints until it has this code.
-2. Open **Sign up / rider application** in the app. Sign in on the website using
-   Google or phone, then apply. Existing customer accounts can also be riders.
-3. An existing administrator approves the pending application at `/admin/users`.
-   The app cannot approve itself or grant a rider role.
-4. Return to the app, choose **Get an app sign-in code**, then create a code on
-   `/rider/mobile`. Copy it and paste it into the app. Codes expire in five
-   minutes, work once, and issuing another replaces the previous code.
-5. Connect. The app starts offline. **Go available**, allow precise foreground
-   location, and leave the app open. GPS is refreshed approximately every
-   25 seconds; fixes worse than 200 m are rejected. The existing server excludes
-   positions older than two minutes. The alert button lets you check volume.
-6. Create/select a verified physical supermarket pickup branch in `/operations`.
-   Place a customer order selecting that branch. An order without a configured
-   branch does not enter 5 km matching. The closest available, approved, idle
-   rider with a fresh location gets a 30-second offer. Dispatch runs every five
-   seconds and the app polls every three seconds, so allow about eight seconds.
-7. The app displays the branch, countdown, **Accept shopping offer** and
-   **Decline**, with sound and haptics once per offer. Acceptance reserves the
-   job atomically. Use **Open rider dashboard** for the existing shopping list,
-   customer details and fulfillment controls; browser sign-in may be required.
-8. Finish or cancel test orders afterward through the existing operations flow.
-   No supermarket purchase or payment is part of this test.
+1. Deploy the updated backend before connecting the new app. No new database
+   migration is required for the native workspace endpoints.
+2. Enter your phone number in the app and verify the six-digit code. SMS must be
+   configured on the backend. Local development sends codes to `/dev/mailbox`;
+   the production app never exposes development codes.
+3. Submit your rider application in the app. An administrator approves it in
+   `/admin/users`. The app checks approval status and opens the workspace when
+   approved. It cannot grant its own rider role. Use the phone already linked to
+   your customer account to keep the same identity.
+4. Existing one-time app codes remain supported under **Connection options**.
+   This is an optional compatibility path for existing Google-only accounts,
+   not a browser redirect from the app. Native Google authentication is not added.
+5. **Overview** manages availability and incoming offers. **My jobs** includes the
+   pickup, customer details, shopping checklist, item replacement/removal requests,
+   counter approval, delivery tracking and completion. **History** shows the latest
+   50 delivered/cancelled jobs. **Account** includes location information, an alert
+   test and sign out. Pull down to refresh jobs or history.
+6. Go available and allow precise location. Keep the app open for offers. A fresh
+   location within 5 km of a verified pickup branch is required. Acceptance is
+   atomic and customer details are only returned for jobs assigned to this rider.
+7. Start shopping, mark each purchased item collected and request customer approval
+   for any change. Counter totals are computed on the server. Customer approval
+   and an explicit purchase confirmation are required before starting delivery.
+   Confirm receipt only after handing the groceries to the customer.
+
+The app uses native screens throughout, with no `Linking.openURL` or embedded
+web dashboard. The responsive web rider workspace remains available for desktop
+use. Deploy both the API and UI changes together; the older backend cannot serve
+native job actions or phone onboarding.
 
 Locking the phone or switching apps sets the rider offline on a best-effort
 request. Reopening requires **Go available** again. A lost connection/force quit
@@ -83,7 +88,7 @@ Availability belongs to the rider, so opening or signing out of the mobile app
 also changes availability on the existing web rider board. Use one active device
 for this checkpoint.
 
-The code exchange gives this device a random 30-day session, stored with Expo
+Phone sign-in or code exchange gives this device a random 30-day session, stored with Expo
 SecureStore. Only credential hashes are stored server-side. Logout revokes the
 session and sets the rider offline; it requires connectivity. Approval is
 checked on every API call and every dispatch allocation. Tokens are never put
