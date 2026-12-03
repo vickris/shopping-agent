@@ -133,3 +133,15 @@ if GPS expires. No traffic or road-route accuracy is claimed.
 See [delivery tracking](../../docs/delivery-tracking.md) for build, permissions,
 privacy scope and freshness checks. New tracking API code must be deployed before
 connecting this build to Render.
+
+### Xcode 26.3 / Expo SDK 58 build compatibility
+
+`npm install` and `npm ci` run `patch-package` to apply the checked-in
+`expo-modules-jsi` 58.0.24 patch. It fixes Swift's `sending 'slot' risks causing
+data races` error by passing an integer address into the synchronous JavaScript
+actor closure and reconstructing the pointer there. The temporary allocation and
+its cleanup stay outside the closure.
+
+This tracks https://github.com/expo/expo/issues/52754. When upgrading Expo,
+check whether upstream fixes the issue and remove the patch when it is no longer
+needed. Do not disable Swift concurrency checks to work around this error.
