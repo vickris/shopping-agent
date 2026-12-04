@@ -3,6 +3,38 @@ defmodule DealAgentWeb.ShopperLiveTest do
 
   import Phoenix.LiveViewTest
 
+  test "selects, resizes and removes products independently in one search row", %{conn: conn} do
+    {:ok, view, _} = live(conn, "/")
+    view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
+    render_async(view, 1000)
+    render_async(view, 1000)
+
+    for id <- ["milk-1", "milk-500", "milk-1"] do
+      view |> element(".carrefour-product button[phx-value-product-id='#{id}']") |> render_click()
+    end
+
+    assert length(
+             view
+             |> element("#comparison")
+             |> render()
+             |> Floki.parse_fragment!()
+             |> Floki.find(".carrefour-selection")
+           ) == 2
+
+    view
+    |> element(".carrefour-selection[id$='-milk-500'] form")
+    |> render_submit(%{"packs" => "3"})
+
+    assert has_element?(view, "#carrefour-total", "KES 675.00")
+
+    view
+    |> element(".carrefour-selection button[phx-value-product-id='milk-1']")
+    |> render_click()
+
+    assert has_element?(view, "#carrefour-total", "KES 297.00")
+    assert has_element?(view, ".carrefour-selection", "Brookside Whole Milk 500ml")
+  end
+
   test "adds a chat message", %{conn: conn} do
     {:ok, view, _html} =
       live(conn, "/")
@@ -148,7 +180,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     assert has_element?(view, ".carrefour-product", "KES 189.00")
   end
 
-  test "selects, replaces, edits and clears a product with deterministic totals", %{conn: conn} do
+  test "selects, edits and clears multiple products with deterministic totals", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
     render_async(view, 1000)
@@ -168,11 +200,21 @@ defmodule DealAgentWeb.ShopperLiveTest do
     |> render_click()
 
     assert has_element?(view, ".carrefour-selection", "2 packs · Row cost: KES 378.00")
-    view |> form(".carrefour-selection form", %{packs: "3"}) |> render_submit()
-    assert has_element?(view, "#carrefour-total", "KES 567.00")
-    view |> form(".carrefour-selection form", %{packs: "0"}) |> render_submit()
-    assert has_element?(view, "#carrefour-total", "KES 567.00")
-    view |> element("[phx-click='clear-selection']") |> render_click()
+    view |> form(".carrefour-selection[id$='-milk-1'] form", %{packs: "3"}) |> render_submit()
+    assert has_element?(view, "#carrefour-total", "KES 963.00")
+    view |> form(".carrefour-selection[id$='-milk-1'] form", %{packs: "0"}) |> render_submit()
+    assert has_element?(view, "#carrefour-total", "KES 963.00")
+
+    view
+    |> element("[phx-click='clear-selection'][phx-value-product-id='milk-1']")
+    |> render_click()
+
+    assert has_element?(view, "#carrefour-total", "KES 396.00")
+
+    view
+    |> element("[phx-click='clear-selection'][phx-value-product-id='milk-500']")
+    |> render_click()
+
     refute has_element?(view, ".carrefour-selection")
     assert has_element?(view, "#carrefour-total", "unselected item(s) will be skipped")
   end
@@ -278,7 +320,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     view |> element("[phx-value-product-id='milk-500']") |> render_click()
     assert has_element?(view, ".carrefour-selection", "1 packs · Row cost: KES 99.00")
     assert has_element?(view, ".carrefour-selection", "Quantity unspecified · starts at 1 pack")
-    view |> form(".carrefour-selection form", %{packs: "2"}) |> render_submit()
+    view |> form(".carrefour-selection[id$='-milk-500'] form", %{packs: "2"}) |> render_submit()
     assert has_element?(view, "#carrefour-total", "KES 198.00")
   end
 

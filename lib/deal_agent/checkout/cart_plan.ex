@@ -5,7 +5,7 @@ defmodule DealAgent.Checkout.CartPlan do
   @stores [:carrefour, :quickmart, :naivas, :foodplus]
 
   def build(items, selections, store) when store in @stores and items != [] do
-    lines = items |> Enum.map(&selections[&1.id]) |> Enum.reject(&is_nil/1)
+    lines = items |> Enum.flat_map(&Selection.lines(selections[&1.id]))
 
     if lines == [] do
       {:error, :empty_basket}
@@ -34,7 +34,7 @@ defmodule DealAgent.Checkout.CartPlan do
               query:
                 Map.get(first, :search_query) ||
                   Enum.find(items, fn item ->
-                    selections[item.id] && selections[item.id].product.id == id
+                    Selection.selected?(selections[item.id], id)
                   end).name,
               packs: Enum.sum(Enum.map(group, & &1.packs)),
               expected_price: Decimal.to_string(first.product.price, :normal)
@@ -48,7 +48,7 @@ defmodule DealAgent.Checkout.CartPlan do
              %{
                store: Atom.to_string(store),
                selected_count: length(lines),
-               skipped_count: length(items) - length(lines),
+               skipped_count: Enum.count(items, &(Selection.lines(selections[&1.id]) == [])),
                products: products,
                estimated_total:
                  Decimal.to_string(Selection.total(items, selections).cost, :normal)

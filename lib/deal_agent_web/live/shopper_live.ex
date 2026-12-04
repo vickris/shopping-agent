@@ -696,6 +696,7 @@ defmodule DealAgentWeb.ShopperLive do
          %Item{} <- item,
          {:ok, result} <- Map.get(socket.assigns[store.results_key], item_id),
          product when not is_nil(product) <- Enum.find(result.products, &(&1.id == product_id)),
+         false <- Selection.selected?(socket.assigns[store.selections_key][item_id], product_id),
          {:ok, selection} <- Selection.new(item, product) do
       {:noreply,
        assign(
@@ -704,12 +705,20 @@ defmodule DealAgentWeb.ShopperLive do
          Map.put(
            socket.assigns[store.selections_key],
            item_id,
-           selection
-           |> Map.put(:search_query, result.query)
-           |> Map.put(:comparison_only, Map.get(result.metadata || %{}, :comparison_only, false))
-           |> Map.put(
-             :delivery_session_id,
-             get_in(result.metadata || %{}, [:delivery_session_id])
+           Selection.put_lines(
+             Selection.lines(socket.assigns[store.selections_key][item_id]) ++
+               [
+                 selection
+                 |> Map.put(:search_query, result.query)
+                 |> Map.put(
+                   :comparison_only,
+                   Map.get(result.metadata || %{}, :comparison_only, false)
+                 )
+                 |> Map.put(
+                   :delivery_session_id,
+                   get_in(result.metadata || %{}, [:delivery_session_id])
+                 )
+               ]
            )
          )
        )}
@@ -728,7 +737,12 @@ defmodule DealAgentWeb.ShopperLive do
          assign(
            socket,
            store.selections_key,
-           Map.delete(socket.assigns[store.selections_key], item_id)
+           Map.update(socket.assigns[store.selections_key], item_id, nil, fn current ->
+             current
+             |> Selection.lines()
+             |> Enum.reject(&(&1.product.id == params["product-id"]))
+             |> Selection.put_lines()
+           end)
          )}
     end
   end
@@ -744,7 +758,14 @@ defmodule DealAgentWeb.ShopperLive do
          Map.put(
            socket.assigns[store.selections_key],
            item_id,
-           Selection.resize(selection, packs)
+           selection
+           |> Selection.lines()
+           |> Enum.map(fn line ->
+             if is_nil(params["product_id"]) or line.product.id == params["product_id"],
+               do: Selection.resize(line, packs),
+               else: line
+           end)
+           |> Selection.put_lines()
          )
        )}
     else
@@ -1728,7 +1749,7 @@ defmodule DealAgentWeb.ShopperLive do
            ) do
       comparison_only =
         Enum.any?(
-          Map.values(socket.assigns[store.selections_key]),
+          Enum.flat_map(Map.values(socket.assigns[store.selections_key]), &Selection.lines/1),
           &Map.get(&1, :comparison_only, false)
         )
 
@@ -1763,7 +1784,8 @@ defmodule DealAgentWeb.ShopperLive do
         selected =
           for item <- socket.assigns.shopping_list.items,
               selection = socket.assigns[store.selections_key][item.id],
-              do: selection
+              line <- Selection.lines(selection),
+              do: line
 
         if Enum.all?(selected, &(Map.get(&1, :delivery_session_id) == id)) do
           case DeliverySessions.cart(
@@ -1822,20 +1844,11 @@ defmodule DealAgentWeb.ShopperLive do
            true <- is_nil(previous[:search_query]) or result.query == previous.search_query,
            session_id when not is_nil(session_id) <- metadata[:delivery_session_id],
            true <- session_id == get_in(socket.assigns.delivery_sessions, ["naivas", :id]),
-           product when not is_nil(product) <-
-             Enum.find(result.products, &(&1.id == previous.product.id)),
-           true <- Decimal.equal?(product.price, previous.product.price),
            item when not is_nil(item) <-
              Enum.find(socket.assigns.shopping_list.items, &(&1.id == item_id)),
-           {:ok, selection} <- Selection.new(item, product) do
-        selection =
-          selection
-          |> Selection.resize(previous.packs)
-          |> Map.merge(%{
-            search_query: result.query,
-            comparison_only: false,
-            delivery_session_id: session_id
-          })
+           {:ok, lines} <-
+             refresh_address_lines(Selection.lines(previous), item, result, session_id) do
+        selection = Selection.put_lines(lines)
 
         assign(
           socket,
@@ -1856,6 +1869,28 @@ defmodule DealAgentWeb.ShopperLive do
   end
 
   defp restore_address_choice(socket, _, _, _), do: socket
+
+  defp refresh_address_lines(lines, item, result, session_id) do
+    Enum.reduce_while(lines, {:ok, []}, fn previous, {:ok, refreshed} ->
+      with product when not is_nil(product) <-
+             Enum.find(result.products, &(&1.id == previous.product.id)),
+           true <- Decimal.equal?(product.price, previous.product.price),
+           {:ok, selection} <- Selection.new(item, product) do
+        line =
+          selection
+          |> Selection.resize(previous.packs)
+          |> Map.merge(%{
+            search_query: result.query,
+            comparison_only: false,
+            delivery_session_id: session_id
+          })
+
+        {:cont, {:ok, refreshed ++ [line]}}
+      else
+        _ -> {:halt, {:error, :selection_changed}}
+      end
+    end)
+  end
 
   defp prune_search_results(socket) do
     item_ids = Enum.map(socket.assigns.shopping_list.items, & &1.id)

@@ -20,6 +20,28 @@ defmodule DealAgent.Checkout.CartPlanTest do
     selection
   end
 
+  test "multiple products in one request contribute to totals and checkout" do
+    item = Item.new("milk")
+    first = selection(item)
+
+    second = %{
+      first
+      | product: %{
+          first.product
+          | id: "other",
+            url: "https://www.carrefour.ke/mafken/en/milk/p/other"
+        }
+    }
+
+    choices = %{item.id => Selection.put_lines([first, Selection.resize(second, 3)])}
+
+    assert {:ok, plan} = CartPlan.build([item], choices, :carrefour)
+    assert length(plan.products) == 2
+    assert plan.skipped_count == 0
+    assert plan.estimated_total == "248"
+    assert Selection.total([item], choices).unresolved == 0
+  end
+
   test "aggregates repeat selections into one SKU and snapshots exact pack counts" do
     a = Item.new("milk", quantity: 1, unit: :litre)
     b = Item.new("milk", quantity: 500, unit: :millilitre)

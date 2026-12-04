@@ -24,12 +24,23 @@ defmodule DealAgent.Shopping.Selection do
     %{selection | packs: packs, cost: Decimal.mult(selection.product.price, packs)}
   end
 
+  def lines(nil), do: []
+
+  def lines(selection),
+    do: [Map.delete(selection, :additional) | Map.get(selection, :additional, [])]
+
+  def selected?(selection, product_id),
+    do: Enum.any?(lines(selection), &(&1.product.id == product_id))
+
+  def put_lines([]), do: nil
+  def put_lines([first | rest]), do: Map.put(first, :additional, rest)
+
   def total(items, selections) do
-    costs = for item <- items, selection = selections[item.id], do: selection.cost
+    costs = for item <- items, line <- lines(selections[item.id]), do: line.cost
 
     %{
       cost: Enum.reduce(costs, Decimal.new(0), &Decimal.add/2),
-      unresolved: length(items) - length(costs)
+      unresolved: Enum.count(items, &(lines(selections[&1.id]) == []))
     }
   end
 
