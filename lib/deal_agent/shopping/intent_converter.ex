@@ -35,7 +35,17 @@ defmodule DealAgent.Shopping.IntentConverter do
         {:ok, %Intent{action: :list_supermarkets, raw_input: raw_input}}
 
       "compare" ->
-        {:ok, Intent.compare(raw_input)}
+        # A comparison request that introduces groceries must populate the list.
+        case fetch(payload, :items) do
+          items when is_list(items) and items != [] ->
+            convert_add_items(payload, raw_input)
+
+          _ ->
+            case DealAgent.Shopping.CommandParser.parse_quantified_list(raw_input) do
+              {:ok, intent} -> {:ok, intent}
+              _ -> {:ok, Intent.compare(raw_input)}
+            end
+        end
 
       nil ->
         {:error, :missing_action}

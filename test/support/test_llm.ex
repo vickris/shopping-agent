@@ -52,6 +52,12 @@ defmodule TestLLM do
     end
   end
 
+  # Reproduce the production model misclassification so the complete UI path exercises repair.
+  defp interpret(
+         "Find me the cheapest 500ml milk, six eggs, 1 litre of cooking oil and 20 litres of drinking water around Syokimau."
+       ),
+       do: tool_call(:capture_intent, %{action: "compare", items: nil})
+
   defp interpret("I want to shop for milk and ice and water. Compare Naivas and Carrefour.") do
     tool_call(:capture_intent, %{
       action: "add_items",

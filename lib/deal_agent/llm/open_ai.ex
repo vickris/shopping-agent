@@ -50,6 +50,17 @@ defmodule DealAgent.LLM.OpenAI do
       ["naivas", "carrefour"]. "Compare Quickmart" means compare with supermarkets
       ["quickmart"], items null. "Which supermarkets are available?" means
       list_supermarkets with all other fields null. Never invent coverage or stock.
+      Requests to "find", "get", "buy", or find the "cheapest" products introduce
+      shopping items: use add_item or add_items, never a bare compare action.
+      Reserve compare for comparing the existing list without introducing products.
+      Treat locations such as "around Syokimau" as location context, never as an
+      item or part of a product name. Do not claim that an address or delivery area
+      has been confirmed from this text.
+      Example: "Find me the cheapest 500ml milk, six eggs, 1 litre of cooking oil
+      and 20 litres of drinking water around Syokimau." means add_items with:
+      milk (quantity "500", unit "millilitre"), eggs ("6", "each"), cooking oil
+      ("1", "litre"), drinking water ("20", "litre"). supermarkets is null.
+      "Cheapest" is a comparison goal, not a product-name qualifier.
       For multiple requested items use add_items and the items array, with top-level
       name, quantity and unit null. Extract each distinct item independently, preserving
       order, brands and qualifiers. Keep compound names such as "baking soda" together.

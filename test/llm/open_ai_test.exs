@@ -11,6 +11,65 @@ defmodule DealAgent.LLM.OpenAITest do
     end
   end
 
+  test "a model compare misclassification cannot discard an explicit grocery list" do
+    input =
+      "Find me the cheapest 500ml milk, six eggs, 1 litre of cooking oil and 20 litres of drinking water around Syokimau."
+
+    plug = fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      assert Jason.decode!(body)["instructions"] =~ "around Syokimau"
+
+      Req.Test.json(conn, %{
+        "output" => [
+          %{
+            "type" => "function_call",
+            "call_id" => "compare_regression",
+            "name" => "capture_intent",
+            "arguments" => Jason.encode!(%{action: "compare", items: nil, supermarkets: nil})
+          }
+        ]
+      })
+    end
+
+    assert {:ok, intent} =
+             ShoppingAgent.interpret(input,
+               llm:
+                 {OpenAI,
+                  [api_key: "test", tools: [CaptureIntent], request_options: [plug: plug]]}
+             )
+
+    assert intent.action == :add_items
+    assert Enum.map(intent.items, & &1.name) == ["milk", "eggs", "cooking oil", "drinking water"]
+    assert Enum.map(intent.items, & &1.unit) == [:millilitre, :each, :litre, :litre]
+    assert Enum.map(intent.items, &Decimal.to_string(&1.quantity)) == ["500", "6", "1", "20"]
+    assert intent.supermarkets == nil
+  end
+
+  test "compare payload items are validated and preserved, and bare compare stays compare" do
+    alias DealAgent.Shopping.IntentConverter
+
+    assert {:ok, %{action: :add_items, supermarkets: ["carrefour"], items: [item]}} =
+             IntentConverter.convert(
+               %{
+                 action: "compare",
+                 items: [%{name: "milk", quantity: "500", unit: "millilitre"}],
+                 supermarkets: ["carrefour"]
+               },
+               "Find the cheapest milk at Carrefour"
+             )
+
+    assert item.name == "milk"
+
+    assert {:error, :invalid_quantity} =
+             IntentConverter.convert(
+               %{action: "compare", items: [%{name: "milk", quantity: "-1", unit: "litre"}]},
+               "find milk"
+             )
+
+    assert {:ok, %{action: :compare}} =
+             IntentConverter.convert(%{action: "compare", items: nil}, "Compare prices")
+  end
+
   test "bare shopping request captures intent once and completes the BeamAgent run" do
     parent = self()
 

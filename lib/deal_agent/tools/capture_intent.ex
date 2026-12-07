@@ -15,6 +15,8 @@ defmodule DealAgent.Tools.CaptureIntent do
 
     Supported actions:
     add_items, add_item, remove_item, clear_list, compare, list_supermarkets.
+    Finding the cheapest groceries adds those groceries using add_item/add_items.
+    compare only compares an existing list without introducing new items.
     """
   end
 

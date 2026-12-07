@@ -3,6 +3,35 @@ defmodule DealAgentWeb.ShopperLiveTest do
 
   import Phoenix.LiveViewTest
 
+  test "cheapest grocery request creates four search rows instead of an empty comparison", %{
+    conn: conn
+  } do
+    {:ok, view, _} = live(conn, "/")
+
+    view
+    |> form("#chat-form",
+      chat: %{
+        message:
+          "Find me the cheapest 500ml milk, six eggs, 1 litre of cooking oil and 20 litres of drinking water around Syokimau."
+      }
+    )
+    |> render_submit()
+
+    render_async(view, 3000)
+    render_async(view, 3000)
+
+    for name <- ["milk", "eggs", "cooking oil", "drinking water"] do
+      assert has_element?(view, "#shopping-list .shopping-chip", name)
+      assert has_element?(view, "#supermarket-results", "Store search: #{name}")
+    end
+
+    assert has_element?(view, "#supermarket-results", "Requested: 500 ml")
+    assert has_element?(view, "#supermarket-results", "Requested: 6 each")
+    assert has_element?(view, "#supermarket-results", "Requested: 20 L")
+    refute has_element?(view, "#chat-messages", "Ready to compare supermarkets.")
+    refute has_element?(view, "#shopping-list .shopping-chip", "Syokimau")
+  end
+
   test "selects, resizes and removes products independently in one search row", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
