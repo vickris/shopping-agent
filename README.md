@@ -375,3 +375,24 @@ geocoder with appropriate capacity: the public Nominatim limit applies to the
 whole application, not independently to each node. Follow the providers'
 [search policy](https://operations.osmfoundation.org/policies/nominatim/) and
 [tile policy](https://operations.osmfoundation.org/policies/tiles/).
+
+### Nearby branch routing
+
+For a confirmed map pin, delivery sessions shortlist the nearest three catalogue
+branches within 50 km for each supermarket, using straight-line distance. This
+shortlist is a set of candidates, not a delivery radius or a coverage promise.
+Quickmart can start at the nearest candidate with a retailer branch ID; if that
+storefront fails, it retries the ordinary starting storefront. Every supermarket
+still runs its own pin/address confirmation before location-specific searches.
+
+The confirmed retailer branch ID (or an unambiguous branch name/alias) is matched
+against the shortlist. A different serving branch is accepted from the retailer
+and resolved/learned through the existing catalogue flow. An unknown branch stays
+unknown; a delivery address is never used as a supermarket's physical location.
+An empty shortlist falls back to the existing retailer location workflow.
+
+The existing catalogue supports all four supermarkets. Refresh published branch
+locations with `mix branches.sync_carrefour` and `mix branches.sync_naivas`.
+Quickmart and Foodplus entries are learned when confirmed sessions expose actual
+physical branch coordinates; a complete branch directory is not assumed. No
+external directory refresh is required on the initial shortlisting path.

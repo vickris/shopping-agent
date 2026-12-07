@@ -16,7 +16,8 @@ defmodule DealAgent.Delivery.Sessions do
          do:
            GenServer.call(
              __MODULE__,
-             {:start, owner, store, String.trim(area), point, preferred_branch}
+             {:start, owner, store, String.trim(area), point, preferred_branch,
+              DealAgent.Delivery.BranchRouting.shortlist(store, point)}
            ),
          else: {:error, :invalid_store}
     end
@@ -42,7 +43,7 @@ defmodule DealAgent.Delivery.Sessions do
   def init(state), do: {:ok, state}
 
   @impl true
-  def handle_call({:start, owner, store, area, point, preferred_branch}, _, sessions) do
+  def handle_call({:start, owner, store, area, point, preferred_branch, candidates}, _, sessions) do
     cond do
       area == "" or String.length(area) > 200 ->
         {:reply, {:error, :invalid_area}, sessions}
@@ -68,6 +69,7 @@ defmodule DealAgent.Delivery.Sessions do
                 area: area,
                 coordinates: point,
                 preferred_branch: preferred_branch,
+                branch_candidates: candidates,
                 remote_checkout: Application.get_env(:deal_agent, :remote_checkout_enabled, false)
               }) <> "\n"
             )
@@ -78,6 +80,7 @@ defmodule DealAgent.Delivery.Sessions do
               store: store,
               ref: Process.monitor(owner),
               confirmed: false,
+              branch_candidates: candidates,
               automatic: not is_nil(point),
               busy: nil,
               remote_pending: nil,
@@ -294,7 +297,16 @@ defmodule DealAgent.Delivery.Sessions do
           send(session.owner, {:delivery_event, id, event})
           {:noreply, Map.put(sessions, id, %{finish_location(session) | confirmed: false})}
 
-        %{"type" => "confirmed", "location" => location} ->
+        %{"type" => "confirmed", "location" => location} when is_map(location) ->
+          verification =
+            DealAgent.Delivery.BranchRouting.verify(
+              Map.get(session, :branch_candidates, []),
+              location
+            )
+
+          event =
+            Map.put(event, "location", Map.put(location, "branch_verification", verification))
+
           send(session.owner, {:delivery_event, id, event})
           session = finish_location(session)
           {:noreply, Map.put(sessions, id, %{session | confirmed: is_map(location)})}

@@ -157,6 +157,23 @@ defmodule DealAgentWeb.ShopperLive do
 
   defp draft_location(_), do: nil
 
+  defp verified_shortlist_branch(store, location) do
+    case get_in(location, ["branch_verification", "catalogue_branch_id"]) do
+      nil ->
+        retailer_id = get_in(location, ["pickup", "retailer_id"]) || location["branch_id"]
+
+        if is_binary(retailer_id) or is_integer(retailer_id),
+          do:
+            DealAgent.Repo.get_by(DealAgent.Dispatch.Branch,
+              retailer_id: to_string(retailer_id),
+              store: store
+            )
+
+      id ->
+        DealAgent.Repo.get_by(DealAgent.Dispatch.Branch, id: id, store: store)
+    end
+  end
+
   defp order_location(nil), do: nil
 
   defp order_location(%{coordinates: point, label: label}),
@@ -1404,18 +1421,27 @@ defmodule DealAgentWeb.ShopperLive do
                     branch
 
                   _ ->
-                    case store_id do
-                      "naivas" ->
-                        if is_binary(location["branch"]),
-                          do: DealAgent.Dispatch.NaivasLocations.resolve(location["branch"])
+                    case verified_shortlist_branch(store_id, location) do
+                      %{} = branch ->
+                        branch
 
-                      "carrefour" ->
-                        DealAgent.Dispatch.CarrefourLocations.resolve(location["branch"])
+                      nil ->
+                        case store_id do
+                          "naivas" ->
+                            if is_binary(location["branch"]),
+                              do: DealAgent.Dispatch.NaivasLocations.resolve(location["branch"])
 
-                      _ ->
-                        DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
+                          "carrefour" ->
+                            DealAgent.Dispatch.CarrefourLocations.resolve(location["branch"])
+
+                          _ ->
+                            DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
+                        end
                     end
                 end
+
+              pickup_branch =
+                DealAgent.Delivery.BranchRouting.accept_branch(pickup_branch, location)
 
               updated = Map.put(updated, :pickup_branch_id, pickup_branch && pickup_branch.id)
 

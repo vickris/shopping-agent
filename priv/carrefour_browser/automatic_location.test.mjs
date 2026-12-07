@@ -15,17 +15,29 @@ async function fixture(url, html, run, permissions = ['geolocation']) {
   finally { await context.close(); }
 }
 
-test('homepage hook requests browser location once and sends only coordinates', async () => {
-  const source = await readFile(new URL('../../assets/js/location.js', import.meta.url), 'utf8');
-  await fixture('https://shop.test/', '<div id="location"><button data-use-location>Use my location</button><p data-location-progress></p></div>', async page => {
+test('location picker keeps GPS as a draft until explicit confirmation', async () => {
+  const source = (await readFile(new URL('../../assets/js/location_picker.js', import.meta.url), 'utf8'))
+    .replace('import L from "leaflet"', 'const L = {}');
+  const html = `<div id="location"><form data-location-search><input data-location-query><button data-search-button>Search</button></form>
+    <button data-use-location>Use my location</button><button data-use-map-centre>Map centre</button>
+    <div data-search-results></div><p data-location-progress></p><p data-selected-address></p>
+    <button data-confirm-location disabled>Use this location</button></div>`;
+  await fixture('https://shop.test/', html, async page => {
     await page.evaluate(async source => {
-      const {BrowserLocation} = await import('data:text/javascript,' + encodeURIComponent(source));
+      const {LocationPicker} = await import('data:text/javascript,' + encodeURIComponent(source));
       window.events = [];
-      BrowserLocation.mounted.call({el: document.querySelector('#location'), pushEvent: (name, data, done) => {window.events.push({name, data}); done?.();}});
+      window.hook = {...LocationPicker, el: document.querySelector('#location'), handleEvent: () => {},
+        pushEvent: (name, data, done) => {window.events.push({name, data}); done?.({accepted:false});}};
+      window.hook.mounted();
     }, source);
-    await page.getByRole('button', {name: 'Use my location'}).click();
-    await page.waitForFunction(() => window.events.length > 0);
-    assert.deepEqual(await page.evaluate(() => window.events[0]), {name: 'location-detected', data: point});
+    assert.deepEqual(await page.evaluate(() => window.events), []);
+    await page.getByRole('button', {name: 'Use my location', exact:true}).click();
+    await page.waitForFunction(() => window.hook.draft);
+    assert.deepEqual(await page.evaluate(() => window.events), []);
+    await page.getByRole('button', {name: 'Use this location', exact:true}).click();
+    assert.deepEqual(await page.evaluate(() => window.events[0]), {
+      name:'confirm-location', data:{coordinates:point, location_label:'Current location'}
+    });
     assert.equal(await page.evaluate(() => localStorage.length), 0);
   });
 });
@@ -196,33 +208,27 @@ test('Naivas never marks its unchanged default location as automatically confirm
   await assert.rejects(selectAutomaticLocation(page,'naivas',point),/location_not_saved/);
 }));
 
-test('homepage resolves location on entry without waiting for a button click',async()=>{
-  const source=await readFile(new URL('../../assets/js/location.js',import.meta.url),'utf8');
-  await fixture('https://shop.test/','<div id="location" data-auto-location><button data-use-location>Refresh my location</button><p data-location-progress></p></div>',async page=>{
-    await page.evaluate(async source=>{
-      const {BrowserLocation}=await import('data:text/javascript,'+encodeURIComponent(source));
-      window.events=[];
-      BrowserLocation.mounted.call({el:document.querySelector('#location'),pushEvent:(name,data,done)=>{window.events.push({name,data});done?.();}});
-    },source);
-    await page.waitForFunction(()=>window.events.length===1);
-    assert.deepEqual(await page.evaluate(()=>window.events),[{name:'location-detected',data:point}]);
-    assert.equal(await page.evaluate(()=>localStorage.length),0);
-  });
-});
-
-test('homepage permission denial sends no coordinates and keeps the button usable', async () => {
-  const source = await readFile(new URL('../../assets/js/location.js', import.meta.url), 'utf8');
-  await fixture('https://shop.test/', '<div id="location"><button data-use-location>Use my location</button><p data-location-progress></p></div>', async page => {
-    await page.context().grantPermissions([], {origin: 'https://shop.test'});
+test('location picker permission denial sends no pin and keeps GPS retry usable', async () => {
+  const source = (await readFile(new URL('../../assets/js/location_picker.js', import.meta.url), 'utf8'))
+    .replace('import L from "leaflet"', 'const L = {}');
+  const html = `<div id="location"><form data-location-search><input data-location-query><button data-search-button>Search</button></form>
+    <button data-use-location>Use my location</button><button data-use-map-centre>Map centre</button>
+    <div data-search-results></div><p data-location-progress></p><p data-selected-address></p>
+    <button data-confirm-location disabled>Use this location</button></div>`;
+  await fixture('https://shop.test/', html, async page => {
     await page.evaluate(async source => {
-      const {BrowserLocation} = await import('data:text/javascript,' + encodeURIComponent(source));
+      const {LocationPicker} = await import('data:text/javascript,' + encodeURIComponent(source));
       window.events = [];
-      BrowserLocation.mounted.call({el: document.querySelector('#location'), pushEvent: (name, data) => window.events.push({name, data})});
+      Object.defineProperty(navigator, 'geolocation', {value:{getCurrentPosition: (_ok, error) => error({code:1})}});
+      window.hook = {...LocationPicker, el:document.querySelector('#location'), handleEvent:()=>{},
+        pushEvent:(name, data)=>window.events.push({name, data})};
+      window.hook.mounted();
     }, source);
-    await page.getByRole('button', {name: 'Use my location'}).click();
-    await page.waitForFunction(() => window.events.length > 0);
-    assert.deepEqual(await page.evaluate(() => window.events), [{name: 'location-error', data: {reason: 'denied'}}]);
-    assert.equal(await page.getByRole('button', {name: 'Use my location'}).isEnabled(), true);
+    await page.getByRole('button', {name:'Use my location', exact:true}).click();
+    assert.deepEqual(await page.evaluate(() => window.events), []);
+    assert.equal(await page.getByRole('button', {name:'Use my location', exact:true}).isEnabled(), true);
+    assert.equal(await page.getByRole('button', {name:'Use this location', exact:true}).isEnabled(), false);
+    assert.match(await page.locator('[data-location-progress]').textContent(), /Location access was unavailable/);
   }, []);
 });
 

@@ -1,3 +1,4 @@
+import {initialStoreURL} from './branch_routing.mjs';
 import {waitForQuickmartSearch} from './quickmart_storefront.mjs';
 import {discoverPickup} from './pickup_location.mjs';
 import {loadCarrefourImages} from './carrefour_images.mjs';
@@ -95,7 +96,7 @@ async function locateAutomatically(reload=false) {
     try {
       if(attempt || reload) {
         emit({type:'setup',status:'opening',stage:'loading_store',message:locationProgress('loading_store')});
-        try {await navigate(setup.store==='carrefour'?roots.carrefour+'/search?keyword=milk':setup.store==='quickmart'?roots.quickmart+'shops/products/1/keyword-milk':setup.store==='foodplus'?roots.foodplus+'catalogsearch/result/?q=milk':roots.naivas+'search?q=milk');}
+        try {await navigate(initialStoreURL(setup.store, setup.branch_candidates, false));}
         catch(error){error.locationStage='loading_store';throw error;}
       }
       const {confirmation,...identity}=await selectAutomaticLocation(page,setup.store,setup.coordinates,navigate,stage=>emit({type:'setup',status:'opening',stage,message:locationProgress(stage)}));
@@ -221,7 +222,7 @@ try {
   page=await context.newPage();
   if(point)emit({type:'setup',status:'opening',stage:'loading_store',message:locationProgress('loading_store')});
   for(let attempt=0;attempt<2;attempt++) {
-    try {await navigate(setup.store==='carrefour' ? roots.carrefour+'/search?keyword=milk' : setup.store==='quickmart' ? roots.quickmart+'shops/products/1/keyword-milk' : setup.store==='foodplus'?roots.foodplus+'catalogsearch/result/?q=milk':roots.naivas+'search?q=milk');break;}
+    try {await navigate(initialStoreURL(setup.store, setup.branch_candidates, attempt === 0));break;}
     catch(error){if(attempt===1 || [401,403].includes(error.httpStatus)){error.locationStage='loading_store';throw error;}}
   }
   try { initialIdentity=await identity(true); } catch {}

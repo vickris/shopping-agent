@@ -1,5 +1,5 @@
 defmodule DealAgent.Delivery.SessionsTest do
-  use ExUnit.Case, async: false
+  use DealAgent.DataCase, async: false
   alias DealAgent.Delivery.Sessions
 
   test "each store keeps its own confirmed session through search and cart handoff" do
