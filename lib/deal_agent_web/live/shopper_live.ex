@@ -89,6 +89,7 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:search_requests, %{})
      |> assign(:search_pending, MapSet.new())
      |> assign(:search_notices, %{})
+     |> assign(:search_background, %{})
      |> assign(:delivery_sessions, %{})
      |> assign(:location_message, nil)
      |> assign(:units, Item.units())
@@ -945,7 +946,17 @@ defmodule DealAgentWeb.ShopperLive do
           {:exit, _} -> {:error, :search_failed}
         end
 
-      {:noreply, put_search_result(socket, store_id, item_id, result)}
+      socket = put_search_result(socket, store_id, item_id, result)
+
+      {background, remaining} =
+        Map.pop(Map.get(socket.assigns, :search_background, %{}), {store_id, item_id})
+
+      socket = assign(socket, :search_background, remaining)
+
+      case background do
+        {^task, response} -> handle_async(task, {:ok, response}, socket)
+        _ -> {:noreply, socket}
+      end
     else
       {:noreply, socket}
     end
@@ -1152,6 +1163,25 @@ defmodule DealAgentWeb.ShopperLive do
         |> assign(:shopping_list, shopping_list)
         |> append_assistant_message(reply)
         |> assign(:agent_status, :idle)
+    end
+  end
+
+  def handle_info(
+        {:catalogue_refresh, {:search_store, store, item, _, _} = task, response},
+        socket
+      ) do
+    key = {store, item}
+
+    if socket.assigns.search_requests[key] == task and
+         MapSet.member?(socket.assigns.search_pending, key) do
+      {:noreply,
+       assign(
+         socket,
+         :search_background,
+         Map.put(socket.assigns.search_background, key, {task, response})
+       )}
+    else
+      handle_async(task, {:ok, response}, socket)
     end
   end
 
@@ -1609,6 +1639,7 @@ defmodule DealAgentWeb.ShopperLive do
       |> Keyword.put(:force_refresh, force_refresh)
 
     profile = socket.assigns.delivery_sessions[store.id]
+    owner = self()
 
     socket =
       socket
@@ -1632,6 +1663,7 @@ defmodule DealAgentWeb.ShopperLive do
           options
           |> Keyword.put(:client, Module.concat(store.adapter, BrowserClient))
           |> Keyword.put(:delivery_session, {self(), profile.id})
+          |> Keyword.put(:catalogue_branch, catalogue_branch(profile))
 
         comparison_only ->
           Keyword.put(options, :comparison_only, true)
@@ -1668,46 +1700,77 @@ defmodule DealAgentWeb.ShopperLive do
       )
     )
     |> start_async(task, fn ->
-      response = store.adapter.search(search_item, options)
+      response =
+        DealAgent.Catalogue.search(
+          search_item,
+          store.adapter,
+          options_with_refresh(options, task, item, profile, confirmed, comparison_only, owner)
+        )
 
       {response, comparison_only} =
         case response do
           {:error, reason} when confirmed and reason != :session_busy ->
-            {store.adapter.search(search_item, catalogue_options), true}
+            {DealAgent.Catalogue.search(
+               search_item,
+               store.adapter,
+               options_with_refresh(catalogue_options, task, item, profile, false, true, owner)
+             ), true}
 
           _ ->
             {response, comparison_only}
         end
 
-      case response do
-        {:ok, result} ->
-          metadata =
-            if confirmed and not comparison_only do
-              Map.merge(result.metadata || %{}, %{
-                delivery_session_id: profile.id,
-                delivery_area: profile.area,
-                delivery_label: profile.label,
-                branch_id: Map.get(profile, :branch_id),
-                branch: Map.get(profile, :branch),
-                delivery_confirmation:
-                  if(Map.get(profile, :confirmation) == "user_override",
-                    do: :user_override,
-                    else: :user_confirmed
-                  )
-              })
-            else
-              Map.merge(result.metadata || %{}, %{
-                comparison_only: comparison_only,
-                delivery_confirmation: :unverified
-              })
-            end
-
-          {:ok, %{result | requested_item: item, metadata: metadata}}
-
-        other ->
-          other
-      end
+      decorate_search_result(response, item, profile, confirmed, comparison_only)
     end)
+  end
+
+  defp catalogue_branch(profile) do
+    cond do
+      branch = Map.get(profile, :branch_id) -> "id:" <> to_string(branch)
+      branch = Map.get(profile, :branch) -> "name:" <> branch
+      true -> nil
+    end
+  end
+
+  defp options_with_refresh(options, task, item, profile, confirmed, comparison_only, owner) do
+    Keyword.put(options, :on_refresh, fn response ->
+      send(
+        owner,
+        {:catalogue_refresh, task,
+         decorate_search_result(response, item, profile, confirmed, comparison_only)}
+      )
+    end)
+  end
+
+  defp decorate_search_result(response, item, profile, confirmed, comparison_only) do
+    case response do
+      {:ok, result} ->
+        metadata =
+          if confirmed and not comparison_only do
+            Map.merge(result.metadata || %{}, %{
+              delivery_session_id: profile.id,
+              delivery_area: profile.area,
+              delivery_label: profile.label,
+              branch_id: Map.get(profile, :branch_id),
+              branch: Map.get(profile, :branch),
+              delivery_confirmation:
+                if(Map.get(profile, :confirmation) == "user_override",
+                  do: :user_override,
+                  else: :user_confirmed
+                )
+            })
+          else
+            Map.merge(result.metadata || %{}, %{
+              comparison_only: comparison_only,
+              delivery_confirmation: :unverified
+            })
+          end
+
+        {:ok, %{result | requested_item: item, metadata: metadata}}
+
+      other ->
+        other
+    end
   end
 
   defp cancel_store_search(socket, store_id, item_id) do
@@ -1723,6 +1786,7 @@ defmodule DealAgentWeb.ShopperLive do
     |> assign(:search_requests, Map.delete(socket.assigns.search_requests, key))
     |> assign(:search_pending, MapSet.delete(socket.assigns.search_pending, key))
     |> assign(:search_notices, Map.delete(socket.assigns.search_notices, key))
+    |> assign(:search_background, Map.delete(socket.assigns.search_background, key))
   end
 
   defp search_store_items(socket, store) do
@@ -1894,9 +1958,24 @@ defmodule DealAgentWeb.ShopperLive do
         match?({:ok, %{products: [_ | _]}}, previous) and
           (match?({:error, _}, result) or match?({:ok, %{products: []}}, result))
 
+      previous =
+        case previous do
+          {:ok, snapshot} when keep_previous ->
+            if Map.get(snapshot.metadata || %{}, :catalogue_source) == :saved,
+              do:
+                {:ok,
+                 %{
+                   snapshot
+                   | metadata: Map.put(snapshot.metadata, :catalogue_refresh_failed, true)
+                 }},
+              else: previous
+
+          _ ->
+            previous
+        end
+
       socket =
         socket
-        |> assign(:search_requests, Map.delete(socket.assigns.search_requests, key))
         |> assign(:search_pending, MapSet.delete(socket.assigns.search_pending, key))
         |> assign(
           :search_notices,
@@ -1910,6 +1989,11 @@ defmodule DealAgentWeb.ShopperLive do
             else: Map.delete(socket.assigns.search_notices, key)
           )
         )
+
+      socket =
+        if keep_previous,
+          do: socket,
+          else: reconcile_catalogue_choices(socket, store, item_id, previous, result)
 
       socket
       |> assign(
@@ -1925,6 +2009,67 @@ defmodule DealAgentWeb.ShopperLive do
       socket
     end
   end
+
+  defp reconcile_catalogue_choices(socket, store, item_id, {:ok, previous}, {:ok, result}) do
+    if Map.get(previous.metadata || %{}, :catalogue_source) == :saved do
+      current = Selection.lines(socket.assigns[store.selections_key][item_id])
+      item = Enum.find(socket.assigns.shopping_list.items, &(&1.id == item_id))
+
+      retained =
+        Enum.flat_map(current, fn old ->
+          with product when not is_nil(product) <-
+                 Enum.find(result.products, &(&1.id == old.product.id)),
+               true <- Decimal.equal?(product.price, old.product.price),
+               true <-
+                 catalogue_same_size?(product, old.product),
+               {:ok, line} <- Selection.new(item, product) do
+            [
+              line
+              |> Selection.resize(old.packs)
+              |> Map.merge(Map.take(old, [:search_query, :comparison_only, :delivery_session_id]))
+            ]
+          else
+            _ -> []
+          end
+        end)
+
+      socket =
+        assign(
+          socket,
+          store.selections_key,
+          Map.put(socket.assigns[store.selections_key], item_id, Selection.put_lines(retained))
+        )
+
+      if length(retained) != length(current),
+        do:
+          assign(
+            socket,
+            :search_notices,
+            Map.put(
+              socket.assigns.search_notices,
+              {store.id, item_id},
+              "Some selected products changed price, pack size or availability. Review and select them again."
+            )
+          ),
+        else: socket
+    else
+      socket
+    end
+  end
+
+  defp reconcile_catalogue_choices(socket, _, _, _, _), do: socket
+
+  defp catalogue_same_size?(a, b) do
+    a.unit == b.unit and
+      case {a.quantity, b.quantity} do
+        {%Decimal{} = left, %Decimal{} = right} -> Decimal.equal?(left, right)
+        {nil, nil} -> true
+        _ -> false
+      end
+  end
+
+  defp catalogue_checked_at(time),
+    do: time |> DateTime.add(3 * 3600, :second) |> Calendar.strftime("%d %b %Y, %H:%M EAT")
 
   defp restore_address_choice(socket, "naivas", item_id, result) do
     {previous, remaining} = Map.pop(socket.assigns.naivas_address_choices, item_id)

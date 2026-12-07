@@ -106,3 +106,41 @@ and discards older responses. Same-query, same-location refreshes keep existing
 results visible; a failed or empty refresh displays a notice instead of silently
 removing products. Selections are cleared for fresh price review. Location changes
 invalidate selections and results, then search the appropriate scope again.
+
+## Persistent local catalogue
+
+`DealAgent.Catalogue` sits in front of supermarket adapters in the shopping UI.
+PostgreSQL stores normalized product details (`catalogue_products`), scoped
+price/stock snapshots (`catalogue_offers`) and successful query-to-product matches
+(`catalogue_searches`). Only successful nonempty results are learned. Raw browser
+HTML, cookies, addresses and coordinates are not stored in these tables.
+
+An indexed normalized query lookup runs first; otherwise PostgreSQL full-text
+search matches previously discovered product names and brands. Results include
+the current request's quantity and a visible Last checked timestamp. Product
+information survives application and memory-cache restarts.
+
+Offers checked within five minutes return without a supermarket request. Older
+offers return immediately and refresh in a supervised background task; updated
+results are sent to the current shopping cell. Duplicate refreshes share a scoped
+lock, and outdated request generations cannot overwrite newer results. Offers
+older than seven days require a live lookup, while product details remain stored.
+Explicit Search and Search again always bypass saved results and check the store.
+
+Public catalogue offers, verified branch offers and unknown delivery service areas
+use separate scopes. Branch IDs or published branch names allow reuse across
+sessions at the same branch. If a store does not expose a branch identity, its
+offers stay isolated to an opaque session hash rather than being shared as general
+prices. A saved offer never confirms current delivery coverage.
+
+When refreshed prices, pack sizes or availability change, affected selections are
+removed with a review notice; unchanged selections retain their pack counts.
+Failed or empty refreshes retain previous discoveries and show a refresh notice.
+At most 16 catalogue background tasks run on an application node. Database or
+refresh failures fall back to live retrieval or the displayed saved snapshot.
+
+Options for catalogue callers include `:catalogue_enabled` (default true),
+`:fresh_seconds` (300), `:max_age_seconds` (604800), and `:force_refresh`.
+Deployments must run `mix ecto.migrate` before using the catalogue. It fills as
+products are searched; earlier searches that were never persisted cannot be
+recovered after their in-memory cache expires.

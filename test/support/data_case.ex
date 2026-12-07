@@ -36,8 +36,30 @@ defmodule DealAgent.DataCase do
   Sets up the sandbox based on the test tags.
   """
   def setup_sandbox(tags) do
+    caller = self()
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(DealAgent.Repo, shared: not tags[:async])
-    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+
+    on_exit(fn ->
+      # Catalogue SQL tasks deliberately outlive cancelled browser tasks. Let this
+      # test's operations finish before rolling back its sandbox connection.
+      await_catalogue_tasks(caller, System.monotonic_time(:millisecond) + 2000)
+      Ecto.Adapters.SQL.Sandbox.stop_owner(pid)
+    end)
+  end
+
+  defp await_catalogue_tasks(caller, deadline) do
+    tasks =
+      for supervisor <- [DealAgent.CatalogueTasks, DealAgent.CatalogueDatabase],
+          Process.whereis(supervisor),
+          task <- Task.Supervisor.children(supervisor),
+          {:dictionary, dictionary} <- [Process.info(task, :dictionary)],
+          caller in Keyword.get(dictionary, :"$callers", []),
+          do: task
+
+    if tasks != [] and System.monotonic_time(:millisecond) < deadline do
+      Process.sleep(10)
+      await_catalogue_tasks(caller, deadline)
+    end
   end
 
   @doc """

@@ -254,7 +254,7 @@
           When delivery is unconfirmed, general catalogue prices are shown for comparison. A reference catalogue does not establish delivery coverage; confirm your address and final prices at the store.
         </p>
         <p class="mt-2 text-xs text-gray-500">
-          Results may be reused for up to 5 minutes. Search again fetches fresh results. Confirm final prices and stock before ordering.
+          Previously found products load from the local catalogue. Older prices refresh in the background. Search again checks the store directly. Confirm final prices and stock before ordering.
         </p>
         <div class="comparison-scroll">
           <table id="supermarket-results" class="comparison-table w-full text-left">
@@ -441,6 +441,20 @@
                         No products returned for this search.
                       </p>
                     <% {:ok, result} -> %>
+                      <p
+                        :if={checked = Map.get(result.metadata || %{}, :catalogue_checked_at)}
+                        class="catalogue-age mb-2 text-xs text-gray-500"
+                      >
+                        {if Map.get(result.metadata || %{}, :catalogue_source) == :saved,
+                          do: "Saved catalogue · ",
+                          else: "Store checked · "}Last checked {catalogue_checked_at(checked)}
+                        <span :if={
+                          Map.get(result.metadata || %{}, :catalogue_stale, false) and
+                            not Map.get(result.metadata || %{}, :catalogue_refresh_failed, false)
+                        }>
+                          · Refreshing prices in the background
+                        </span>
+                      </p>
                       <p
                         :if={Map.get(result.metadata || %{}, :comparison_only, false)}
                         class="comparison-only-notice mb-3 text-xs text-amber-800"

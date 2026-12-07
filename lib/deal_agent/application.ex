@@ -10,6 +10,11 @@ defmodule DealAgent.Application do
     children =
       [
         {DealAgent.Supermarkets.SearchCache, []},
+        {Task.Supervisor, name: DealAgent.CatalogueTasks, max_children: 16},
+        Supervisor.child_spec(
+          {Task.Supervisor, name: DealAgent.CatalogueDatabase, max_children: 128},
+          id: DealAgent.CatalogueDatabase
+        ),
         {DealAgent.Supermarkets.SearchQueue, :carrefour},
         {DealAgent.Supermarkets.SearchQueue, :quickmart},
         {DealAgent.Supermarkets.SearchQueue, :naivas},

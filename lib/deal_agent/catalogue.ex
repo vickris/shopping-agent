@@ -1,0 +1,390 @@
+defmodule DealAgent.Catalogue do
+  @moduledoc "Persistent product discovery with scoped offers and stale-while-revalidate searches."
+  import Ecto.Query
+  require Logger
+  alias DealAgent.Repo
+  alias DealAgent.Catalogue.{Product, Offer, Search}
+  alias DealAgent.Shopping.SearchResult
+
+  def normalize(query),
+    do: query |> String.trim() |> String.downcase() |> String.replace(~r/\s+/u, " ")
+
+  # Branch identities are supplied by verified store sessions. Never use an address
+  # or coordinates as a shared key. Unknown service areas stay session-isolated.
+  def scope(opts) do
+    case Keyword.get(opts, :delivery_session) do
+      nil ->
+        "catalogue"
+
+      {_, session} ->
+        case Keyword.get(opts, :catalogue_branch) do
+          branch when is_binary(branch) and branch != "" -> "branch:" <> digest(branch)
+          _ -> "session:" <> digest(session)
+        end
+    end
+  end
+
+  def search(item, adapter, opts \\ []) do
+    if Keyword.get(opts, :catalogue_enabled, true) do
+      case if(Keyword.get(opts, :force_refresh, false),
+             do: :miss,
+             else: lookup(item, adapter.name(), opts)
+           ) do
+        {:hit, result, false} ->
+          {:ok, result}
+
+        {:hit, result, true} ->
+          refresh_in_background(item, adapter, opts)
+          {:ok, result}
+
+        :miss ->
+          key = {__MODULE__, adapter.name(), scope(opts), normalize(item.name)}
+
+          :global.trans(
+            {key, self()},
+            fn ->
+              case if(Keyword.get(opts, :force_refresh, false),
+                     do: :miss,
+                     else: lookup(item, adapter.name(), opts)
+                   ) do
+                {:hit, result, false} -> {:ok, result}
+                _ -> load(item, adapter, opts)
+              end
+            end,
+            [node()]
+          )
+      end
+    else
+      adapter.search(item, opts)
+    end
+  end
+
+  def lookup(item, supermarket, opts \\ []) do
+    case database(fn -> do_lookup(item, supermarket, opts) end) do
+      {:error, :catalogue_unavailable} -> :miss
+      result -> result
+    end
+  end
+
+  defp do_lookup(item, supermarket, opts) do
+    store = Atom.to_string(supermarket)
+    scope = scope(opts)
+    query = normalize(item.name)
+
+    cutoff =
+      DateTime.add(DateTime.utc_now(), -Keyword.get(opts, :max_age_seconds, 604_800), :second)
+
+    search =
+      Repo.one(
+        from s in Search,
+          where: s.supermarket == ^store and s.scope == ^scope and s.query == ^query
+      )
+
+    base =
+      from p in Product,
+        join: o in Offer,
+        on: o.product_id == p.id,
+        where: p.supermarket == ^store and o.scope == ^scope and o.checked_at >= ^cutoff,
+        select: {p, o}
+
+    rows =
+      if search do
+        rows = Repo.all(from [p, _] in base, where: p.id in ^search.product_ids)
+        by_id = Map.new(rows, fn {p, o} -> {p.id, {p, o}} end)
+        Enum.flat_map(search.product_ids, fn id -> if by_id[id], do: [by_id[id]], else: [] end)
+      else
+        Repo.all(
+          from [p, o] in base,
+            where:
+              fragment(
+                "to_tsvector('simple', ?) @@ plainto_tsquery('simple', ?)",
+                p.search_text,
+                ^query
+              ),
+            order_by: [asc: o.price, asc: p.id],
+            limit: 50
+        )
+      end
+
+    case rows do
+      [] ->
+        :miss
+
+      _ ->
+        checked = rows |> Enum.map(fn {_, o} -> o.checked_at end) |> Enum.min(DateTime)
+
+        checked =
+          if search && DateTime.compare(search.checked_at, checked) == :lt,
+            do: search.checked_at,
+            else: checked
+
+        stale =
+          DateTime.diff(DateTime.utc_now(), checked, :second) >=
+            Keyword.get(opts, :fresh_seconds, 300)
+
+        products =
+          Enum.map(rows, fn {p, o} ->
+            %DealAgent.Shopping.Product{
+              id: p.external_id,
+              name: p.name,
+              brand: p.brand,
+              url: p.url,
+              image_url: p.image_url,
+              quantity: p.quantity,
+              unit: unit(p.unit),
+              price: o.price,
+              in_stock: o.in_stock,
+              currency: :KES,
+              supermarket: supermarket,
+              raw: %{source: :catalogue}
+            }
+          end)
+
+        {:hit,
+         %SearchResult{
+           supermarket: supermarket,
+           query: item.name,
+           requested_item: item,
+           products: products,
+           metadata: %{
+             catalogue_source: :saved,
+             catalogue_checked_at: checked,
+             catalogue_stale: stale,
+             comparison_only: is_nil(Keyword.get(opts, :delivery_session)),
+             count: length(products)
+           }
+         }, stale}
+    end
+  rescue
+    _ in [Postgrex.Error, DBConnection.ConnectionError] ->
+      Logger.warning("Product catalogue lookup unavailable")
+      :miss
+  end
+
+  def save(%SearchResult{products: []}, _opts), do: :ok
+
+  def save(%SearchResult{} = result, opts) do
+    database(fn -> persist(result, opts) end)
+  end
+
+  defp persist(result, opts) do
+    checked = Keyword.get(opts, :checked_at, DateTime.utc_now())
+    store = Atom.to_string(result.supermarket)
+    scope = scope(opts)
+    products = Enum.uniq_by(result.products, & &1.id)
+
+    Repo.transaction(fn ->
+      rows =
+        Enum.map(products, fn p ->
+          %{
+            supermarket: store,
+            external_id: p.id,
+            name: p.name,
+            brand: p.brand,
+            url: p.url,
+            image_url: p.image_url,
+            quantity: p.quantity,
+            unit: if(p.unit, do: Atom.to_string(p.unit)),
+            search_text: p.name <> " " <> (p.brand || ""),
+            checked_at: checked
+          }
+        end)
+
+      Repo.insert_all(Product, rows,
+        conflict_target: [:supermarket, :external_id],
+        on_conflict: newer_product()
+      )
+
+      external_ids = Enum.map(products, & &1.id)
+
+      ids =
+        Repo.all(
+          from p in Product,
+            where: p.supermarket == ^store and p.external_id in ^external_ids,
+            select: {p.external_id, p.id}
+        )
+        |> Map.new()
+
+      offers =
+        Enum.map(products, fn p ->
+          %{
+            product_id: ids[p.id],
+            scope: scope,
+            price: p.price,
+            in_stock: p.in_stock,
+            checked_at: checked
+          }
+        end)
+
+      Repo.insert_all(Offer, offers,
+        conflict_target: [:product_id, :scope],
+        on_conflict: newer_offer()
+      )
+
+      Repo.insert_all(
+        Search,
+        [
+          %{
+            supermarket: store,
+            scope: scope,
+            query: normalize(result.query),
+            product_ids: Enum.map(products, &ids[&1.id]),
+            checked_at: checked
+          }
+        ],
+        conflict_target: [:supermarket, :scope, :query],
+        on_conflict: newer_search()
+      )
+    end)
+  rescue
+    _ in [Postgrex.Error, DBConnection.ConnectionError] ->
+      Logger.warning("Product catalogue save unavailable")
+      {:error, :catalogue_unavailable}
+  end
+
+  defp load(item, adapter, opts) do
+    # A catalogue timestamp represents an actual store check, not a memory-cache hit.
+    case adapter.search(item, Keyword.put(opts, :force_refresh, true)) do
+      {:ok, result} ->
+        checked = DateTime.utc_now()
+        save(result, Keyword.put(opts, :checked_at, checked))
+
+        {:ok,
+         %{
+           result
+           | metadata:
+               Map.merge(result.metadata || %{}, %{
+                 catalogue_source: :live,
+                 catalogue_checked_at: checked,
+                 catalogue_stale: false
+               })
+         }}
+
+      other ->
+        other
+    end
+  end
+
+  defp refresh_in_background(item, adapter, opts) do
+    key = {__MODULE__, adapter.name(), scope(opts), normalize(item.name)}
+
+    if Process.whereis(DealAgent.CatalogueTasks) == nil do
+      Supervisor.start_child(
+        DealAgent.Supervisor,
+        {Task.Supervisor, name: DealAgent.CatalogueTasks, max_children: 16}
+      )
+    end
+
+    started =
+      Task.Supervisor.start_child(DealAgent.CatalogueTasks, fn ->
+        response =
+          :global.trans(
+            {key, self()},
+            fn ->
+              case lookup(item, adapter.name(), opts) do
+                {:hit, result, false} -> {:ok, result}
+                _ -> load(item, adapter, opts)
+              end
+            end,
+            [node()]
+          )
+
+        if callback = Keyword.get(opts, :on_refresh), do: callback.(response)
+      end)
+
+    case started do
+      {:ok, _} ->
+        :ok
+
+      {:error, _} ->
+        if callback = Keyword.get(opts, :on_refresh),
+          do: callback.({:error, :catalogue_refresh_busy})
+    end
+
+    :ok
+  end
+
+  # Browser tasks are cancelled when a shopper changes scope or query. Keep
+  # short SQL operations alive long enough to commit/rollback cleanly, without
+  # keeping cancelled browser work alive. async_nolink preserves the caller chain.
+  defp database(work) do
+    if Process.whereis(DealAgent.CatalogueDatabase) == nil do
+      Supervisor.start_child(
+        DealAgent.Supervisor,
+        Supervisor.child_spec(
+          {Task.Supervisor, name: DealAgent.CatalogueDatabase, max_children: 128},
+          id: DealAgent.CatalogueDatabase
+        )
+      )
+    end
+
+    task =
+      Task.Supervisor.async_nolink(DealAgent.CatalogueDatabase, fn ->
+        try do
+          work.()
+        rescue
+          _ in DBConnection.OwnershipError -> {:error, :catalogue_unavailable}
+        catch
+          :exit, _ -> {:error, :catalogue_unavailable}
+        end
+      end)
+
+    Task.await(task, :infinity)
+  rescue
+    _ in RuntimeError ->
+      Logger.warning("Product catalogue database capacity unavailable")
+      {:error, :catalogue_unavailable}
+  catch
+    :exit, _ ->
+      Logger.warning("Product catalogue database task unavailable")
+      {:error, :catalogue_unavailable}
+  end
+
+  defp digest(value), do: :crypto.hash(:sha256, value) |> Base.encode16(case: :lower)
+  defp unit(nil), do: nil
+  defp unit("each"), do: :each
+  defp unit("gram"), do: :gram
+  defp unit("kilogram"), do: :kilogram
+  defp unit("millilitre"), do: :millilitre
+  defp unit("litre"), do: :litre
+
+  defp newer_product do
+    from p in Product,
+      where: p.checked_at <= fragment("EXCLUDED.checked_at"),
+      update: [
+        set: [
+          name: fragment("EXCLUDED.name"),
+          brand: fragment("EXCLUDED.brand"),
+          url: fragment("EXCLUDED.url"),
+          image_url: fragment("EXCLUDED.image_url"),
+          quantity: fragment("EXCLUDED.quantity"),
+          unit: fragment("EXCLUDED.unit"),
+          search_text: fragment("EXCLUDED.search_text"),
+          checked_at: fragment("EXCLUDED.checked_at")
+        ]
+      ]
+  end
+
+  defp newer_offer do
+    from o in Offer,
+      where: o.checked_at <= fragment("EXCLUDED.checked_at"),
+      update: [
+        set: [
+          price: fragment("EXCLUDED.price"),
+          in_stock: fragment("EXCLUDED.in_stock"),
+          checked_at: fragment("EXCLUDED.checked_at")
+        ]
+      ]
+  end
+
+  defp newer_search do
+    from s in Search,
+      where: s.checked_at <= fragment("EXCLUDED.checked_at"),
+      update: [
+        set: [
+          product_ids: fragment("EXCLUDED.product_ids"),
+          checked_at: fragment("EXCLUDED.checked_at")
+        ]
+      ]
+  end
+end

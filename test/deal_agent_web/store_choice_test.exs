@@ -87,8 +87,13 @@ defmodule DealAgentWeb.StoreChoiceTest do
 
     for store <- [:carrefour, :quickmart, :naivas, :foodplus] do
       assert has_element?(view, ".store-heading.store-#{store}")
-      assert_receive {:store_search, ^store, "milk"}
     end
+
+    # Existing milk hits are served from the catalogue; only the new store fetches it.
+    assert_receive {:store_search, :foodplus, "milk"}
+
+    for store <- [:carrefour, :quickmart, :naivas],
+        do: refute_receive({:store_search, ^store, "milk"})
   end
 
   test "supported stores are explained in chat and unsupported stores cause no searches", %{
