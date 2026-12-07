@@ -143,3 +143,10 @@ a { color:var(--teal); }
 #location-settings .delivery-panel { margin: 0 0 1rem; padding: 0; border: 0; }
 #location-settings .delivery-panel #browser-location { display: block; }
 #location-settings .delivery-panel #browser-location > p { margin-top: 0.75rem; }
+
+.store-readiness { display:flex; align-items:center; gap:0.75rem; margin-top:1rem; padding:0.75rem 1rem; border-left:3px solid var(--teal); background:var(--cream, #fff7df); font-size:0.875rem; }
+.store-readiness [data-readiness-title] { font-weight:600; }
+.store-readiness [data-readiness-detail] { color:var(--muted); font-size:0.8125rem; margin-top:0.25rem; }
+.store-readiness .search-spinner { flex-shrink:0; color:var(--teal); margin:0; }
+#chat-form button:disabled { cursor:wait; opacity:0.55; }
+.store-readiness .search-spinner[hidden] { display:none; }

@@ -23,7 +23,7 @@ import {LiveSocket} from "phoenix_live_view"
 import {Notyf} from "notyf"
 import {BrowserCheckout} from "./browser_checkout"
 import {RemoteCheckout} from "./remote_checkout"
-import {BrowserLocation} from "./location"
+import {BrowserLocation, StoreReadiness} from "./location"
 import {DeliveryCountdown, DeliveryDestination, RiderDeliveryTracking} from "./delivery_tracking"
 import topbar from "../vendor/topbar"
 
@@ -31,6 +31,7 @@ let csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("
 let liveSocket = new LiveSocket("/live", Socket, {
   hooks: {
     BrowserLocation,
+    StoreReadiness,
     DeliveryCountdown,
     DeliveryDestination,
     RiderDeliveryTracking,

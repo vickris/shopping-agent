@@ -1492,6 +1492,22 @@ defmodule DealAgentWeb.ShopperLive do
     end
   end
 
+  defp store_readiness(profiles, message) do
+    cond do
+      Enum.any?(profiles, fn {_, profile} -> profile.status == "confirmed" end) ->
+        "ready"
+
+      Enum.any?(profiles, fn {_, profile} -> profile.status in ["opening", "confirming"] end) ->
+        "locating"
+
+      not is_nil(message) ->
+        "catalogue"
+
+      true ->
+        "locating"
+    end
+  end
+
   defp location_progress(socket) do
     profiles =
       socket.assigns.delivery_sessions
