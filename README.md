@@ -434,3 +434,23 @@ location replaces the saved choice. Storage is separated for guests and each
 signed-in customer, and remains local to this browser (not synced across devices).
 Clearing this site's browser data removes the remembered location. Blocked or
 malformed storage does not prevent normal manual location selection.
+
+
+### Quickmart/Naivas branch coordinates and Naivas search
+
+`mix branches.sync_quickmart` imports the 25 Quickmart physical locations
+published in Bidco's stockist locator. `mix branches.sync_naivas` refreshes the
+Naivas corporate locator. Both persist coordinates and source URLs in
+`store_branches`; nearest-store shortlisting reads that database without any
+network request. These are published physical locations, not promises of online
+coverage or a complete Quickmart directory. Locator IDs (`bidco:…`, `locator:…`)
+are distinct from online inventory IDs; confirmed branch names/aliases can link
+them without incorrectly treating the IDs as conflicting.
+
+Naivas public catalogue searches reuse one anonymous Firefox worker rather than
+starting a browser for every item. Product image pixels, fonts and media are
+not downloaded for this extraction; image URLs/IDs remain in the DOM. The
+worker closes after five idle minutes, on caller cancellation, or after a
+45-second timeout. This worker accepts only search text, never customer pins,
+accounts or carts. Location-confirmed searches continue through their separate
+customer sessions, and public results remain marked as comparison-only.

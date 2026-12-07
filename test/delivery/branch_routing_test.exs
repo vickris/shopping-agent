@@ -66,4 +66,16 @@ defmodule DealAgent.Delivery.BranchRoutingTest do
     assert {:ok, _} = Sessions.search(self(), id, "quickmart", "milk")
     assert :ok = Sessions.command(self(), id, "close")
   end
+
+  test "physical locator IDs are not confused with online fulfillment IDs" do
+    branch = branch("quickmart", "Quickmart Syokimau", -1.36, 36.92, "bidco:syokimau")
+    candidates = BranchRouting.shortlist("quickmart", %{latitude: -1.36, longitude: 36.92})
+    location = %{"branch_id" => "73", "branch" => "Syokimau"}
+
+    assert %{"status" => "matched", "catalogue_branch_id" => id} =
+             BranchRouting.verify(candidates, location)
+
+    assert id == branch.id
+    assert BranchRouting.accept_branch(branch, location) == branch
+  end
 end

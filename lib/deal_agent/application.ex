@@ -10,6 +10,7 @@ defmodule DealAgent.Application do
     children =
       [
         {DealAgent.Supermarkets.SearchCache, []},
+        {DealAgent.Supermarkets.Naivas.PublicSession, []},
         {Task.Supervisor, name: DealAgent.CatalogueTasks, max_children: 16},
         Supervisor.child_spec(
           {Task.Supervisor, name: DealAgent.CatalogueDatabase, max_children: 128},

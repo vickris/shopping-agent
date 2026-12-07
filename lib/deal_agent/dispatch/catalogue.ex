@@ -54,6 +54,15 @@ defmodule DealAgent.Dispatch.Catalogue do
           )
           |> Map.put("source_url", attrs["source_url"] || branch.source_url)
 
+        # Public locator IDs are not online inventory IDs. Refresh coordinates
+        # without discarding an online ID already learned from a confirmed store.
+        attrs =
+          if branch.retailer_id && attrs["retailer_id"] &&
+               not String.contains?(branch.retailer_id, ":") &&
+               String.contains?(attrs["retailer_id"], ":"),
+             do: Map.put(attrs, "retailer_id", branch.retailer_id),
+             else: attrs
+
         # Preserve manually curated points; fresh retailer observations update learned ones.
         if branch.id && branch.coordinate_source != "supermarket" do
           branch
@@ -90,7 +99,7 @@ defmodule DealAgent.Dispatch.Catalogue do
   def normalize_name(name) do
     name
     |> String.downcase()
-    |> String.replace(~r/\b(?:naivas|carrefour|supermarket)\b/u, " ")
+    |> String.replace(~r/\b(?:naivas|carrefour|quickmart|foodplus|supermarket)\b/u, " ")
     |> String.replace(~r/[^\p{L}\p{N}]+/u, " ")
     |> String.trim()
   end

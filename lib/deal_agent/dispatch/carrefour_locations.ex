@@ -50,14 +50,16 @@ defmodule DealAgent.Dispatch.CarrefourLocations do
 
   def resolve(_), do: nil
 
-  def records(html) do
+  def records(html, store \\ "carrefour") when store in ["carrefour", "quickmart"] do
+    prefix = if store == "quickmart", do: "Quickmart ", else: "Carrefour "
+
     with {:ok, document} <- Floki.parse_document(html) do
       records =
         Floki.find(document, ".store-child.verified")
         |> Enum.flat_map(fn node ->
           name = node |> Floki.find("span") |> Floki.text() |> String.trim()
 
-          with true <- String.starts_with?(name, "Carrefour "),
+          with true <- String.starts_with?(name, prefix),
                [lat] <- Floki.attribute(node, "data-lat"),
                [lon] <- Floki.attribute(node, "data-lng"),
                {latitude, ""} <- Float.parse(lat),

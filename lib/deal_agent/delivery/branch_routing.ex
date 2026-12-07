@@ -35,7 +35,14 @@ defmodule DealAgent.Delivery.BranchRouting do
         do: Enum.filter(candidates, &(&1.retailer_id == to_string(retailer_id))),
         else: []
 
-    matches = if retailer_id, do: by_id, else: Enum.filter(candidates, &name_matches?(&1, name))
+    matches =
+      if by_id != [],
+        do: by_id,
+        else:
+          Enum.filter(candidates, fn branch ->
+            (is_nil(retailer_id) or not online_id?(branch.retailer_id)) and
+              name_matches?(branch, name)
+          end)
 
     case matches do
       [branch] -> %{"status" => "matched", "catalogue_branch_id" => branch.id}
@@ -48,10 +55,13 @@ defmodule DealAgent.Delivery.BranchRouting do
   def accept_branch(branch, location) do
     retailer_id = get_in(location, ["pickup", "retailer_id"]) || location["branch_id"]
 
-    if retailer_id && branch.retailer_id && to_string(retailer_id) != branch.retailer_id,
-      do: nil,
-      else: branch
+    if retailer_id && online_id?(branch.retailer_id) &&
+         to_string(retailer_id) != branch.retailer_id,
+       do: nil,
+       else: branch
   end
+
+  defp online_id?(id), do: is_binary(id) and id != "" and not String.contains?(id, ":")
 
   defp name_matches?(branch, name) when is_binary(name) do
     key = Catalogue.normalize_name(name)
