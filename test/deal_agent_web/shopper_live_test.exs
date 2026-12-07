@@ -3,7 +3,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
 
   import Phoenix.LiveViewTest
 
-  test "saved catalogue offers render immediately and Search again retrieves current store products",
+  test "saved catalogue offers render immediately and Search again retains history with current products",
        %{conn: conn} do
     product = %DealAgent.Shopping.Product{
       id: "saved-milk",
@@ -33,7 +33,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     view |> element("[phx-click='retry-search'][phx-value-store='carrefour']") |> render_click()
     render_async(view, 3000)
     assert has_element?(view, ".carrefour-product", "Brookside Whole Milk 1L")
-    refute has_element?(view, ".carrefour-product", "Previously found milk")
+    assert has_element?(view, ".carrefour-product", "Previously found milk")
   end
 
   test "cheapest grocery request creates four search rows instead of an empty comparison", %{
