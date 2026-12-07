@@ -28,6 +28,7 @@ defmodule DealAgent.Application do
         {Phoenix.PubSub, name: DealAgent.PubSub},
         # Start the Finch HTTP client for sending emails
         {Finch, name: DealAgent.Finch},
+        {DealAgent.Delivery.Geocoder, []},
         # Start a worker by calling: DealAgent.Worker.start_link(arg)
         # {DealAgent.Worker, arg},
         # Start to serve requests, typically the last entry

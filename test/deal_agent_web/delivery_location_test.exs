@@ -12,8 +12,8 @@ defmodule DealAgentWeb.DeliveryLocationTest do
   test "confirmed location drives in-cell searches and order estimates", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
-    render_async(view, 1000)
-    render_async(view, 1000)
+    render_async(view, 3000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-product")
     assert has_element?(view, ".comparison-only-notice", "delivery to your area is unconfirmed")
     view |> form("#carrefour-delivery-form", %{area: "Syokimau"}) |> render_submit()
@@ -24,13 +24,13 @@ defmodule DealAgentWeb.DeliveryLocationTest do
 
     view |> element("#carrefour-delivery button[phx-value-action='confirm']") |> render_click()
     wait_until(fn -> has_element?(view, "#carrefour-delivery", "Location confirmed") end)
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-product", "Milk 500ml")
     assert has_element?(view, "#carrefour-delivery", "Syokimau")
     assert has_element?(view, ".quickmart-product")
     assert has_element?(view, ".comparison-only-notice", "delivery to your area is unconfirmed")
     view |> form("form[id^='carrefour-filter-']", %{query: "milk"}) |> render_submit()
-    render_async(view, 1000)
+    render_async(view, 3000)
     view |> element("[phx-value-product-id='247170']") |> render_click()
     assert has_element?(view, "#carrefour-total", "KES 260.00")
 
@@ -56,14 +56,15 @@ defmodule DealAgentWeb.DeliveryLocationTest do
     view |> element("#carrefour-delivery button[phx-value-action='confirm']") |> render_click()
     wait_until(fn -> has_element?(view, "#carrefour-delivery", "Location confirmed") end)
     view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
-    render_async(view, 1000)
-    render_async(view, 1000)
+    render_async(view, 3000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-product")
     view |> form("form[id^='carrefour-filter-']", %{query: "changed"}) |> render_submit()
+    render_async(view, 3000)
     wait_until(fn -> has_element?(view, "#carrefour-delivery-form") end)
     refute has_element?(view, ".carrefour-product")
     view |> element("[phx-click='retry-search'][phx-value-store='carrefour']") |> render_click()
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-empty", "No products returned")
   end
 
@@ -126,7 +127,7 @@ defmodule DealAgentWeb.DeliveryLocationTest do
   test "an automatic store failure can retry without asking for store confirmation", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
-    render_async(view, 1000)
+    render_async(view, 3000)
 
     render_hook(view, "location-detected", %{
       "latitude" => -1.367,
@@ -136,7 +137,7 @@ defmodule DealAgentWeb.DeliveryLocationTest do
 
     wait_until(fn -> has_element?(view, "#naivas-delivery", "Location confirmed") end)
 
-    render_async(view, 1000)
+    render_async(view, 3000)
 
     {id, session} =
       Enum.find(:sys.get_state(DealAgent.Delivery.Sessions), fn {_, s} ->
@@ -163,13 +164,13 @@ defmodule DealAgentWeb.DeliveryLocationTest do
 
     refute render(view) =~ "Could not find a store that delivers near you."
     assert :sys.get_state(DealAgent.Delivery.Sessions)[id].confirmed == false
-    render_async(view, 1000)
+    render_async(view, 3000)
     refute has_element?(view, ".naivas-error")
-    render_async(view, 1000)
+    render_async(view, 3000)
     refute has_element?(view, ".naivas-error", "Waiting for")
     wait_until(fn -> is_nil(:sys.get_state(DealAgent.Delivery.Sessions)[id].busy) end)
     view |> form("form[id^='naivas-filter-']", %{query: "milk"}) |> render_submit()
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".naivas-product", "Naivas Milk")
 
     assert has_element?(

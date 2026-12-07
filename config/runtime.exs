@@ -24,6 +24,15 @@ config :deal_agent,
        :openai_api_key,
        System.get_env("OPENAI_API_KEY")
 
+# Swap geocoding/tile providers through configuration as usage grows.
+config :deal_agent,
+  location_geocoder_url:
+    System.get_env("LOCATION_GEOCODER_URL", "https://nominatim.openstreetmap.org/search"),
+  location_geocoder_user_agent:
+    System.get_env("LOCATION_GEOCODER_USER_AGENT", "DealAgent/1.0 (submitted location search)"),
+  location_tile_url:
+    System.get_env("LOCATION_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+
 provider =
   case System.get_env("LLM_PROVIDER", "openai") do
     "openai" -> :openai

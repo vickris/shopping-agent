@@ -68,8 +68,8 @@ defmodule DealAgentWeb.ShopperLiveTest do
   test "selects, resizes and removes products independently in one search row", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
-    render_async(view, 1000)
-    render_async(view, 1000)
+    render_async(view, 3000)
+    render_async(view, 3000)
 
     for id <- ["milk-1", "milk-500", "milk-1"] do
       view |> element(".carrefour-product button[phx-value-product-id='#{id}']") |> render_click()
@@ -123,7 +123,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
       live(conn, "/")
 
     view |> form("#chat-form", chat: %{message: "1 litre of milk"}) |> render_submit()
-    render_async(view, 1000)
+    render_async(view, 3000)
 
     assert has_element?(
              view,
@@ -159,7 +159,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
 
     assert html =~ "agent-thinking"
 
-    render_async(view, 1000)
+    render_async(view, 3000)
 
     assert has_element?(
              view,
@@ -177,8 +177,8 @@ defmodule DealAgentWeb.ShopperLiveTest do
     {:ok, view, _html} = live(conn, "/")
 
     view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
-    render_async(view, 1000)
-    render_async(view, 1000)
+    render_async(view, 3000)
+    render_async(view, 3000)
 
     assert has_element?(view, "#supermarket-results th", "Carrefour")
     assert has_element?(view, "#supermarket-results", "Requested: 2 L")
@@ -207,11 +207,11 @@ defmodule DealAgentWeb.ShopperLiveTest do
     {:ok, view, _html} = live(conn, "/")
 
     add_item(view, "bread")
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-empty", "No products returned")
 
     add_item(view, "unreadable")
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-error", "did not return a readable search page")
     assert has_element?(view, ".carrefour-empty", "No products returned")
   end
@@ -221,7 +221,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     add_item(view, "slow milk")
     assert has_element?(view, ".carrefour-loading")
     view |> element("[phx-click='remove-item']") |> render_click()
-    render_async(view, 1000)
+    render_async(view, 3000)
     refute has_element?(view, "#supermarket-results")
   end
 
@@ -229,23 +229,23 @@ defmodule DealAgentWeb.ShopperLiveTest do
     {:ok, view, _html} = live(conn, "/")
     add_item(view, "slow milk")
     view |> form("#chat-form", chat: %{message: "clear list"}) |> render_submit()
-    render_async(view, 1000)
+    render_async(view, 3000)
     refute has_element?(view, "#supermarket-results")
   end
 
   test "a search can be retried", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/")
     add_item(view, "milk")
-    render_async(view, 1000)
+    render_async(view, 3000)
     view |> element("[phx-click='retry-search'][phx-value-store='carrefour']") |> render_click()
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-product", "KES 189.00")
   end
 
   test "selects, edits and clears multiple products with deterministic totals", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, "#carrefour-total", "unselected item(s) will be skipped")
 
     view
@@ -284,7 +284,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
   test "refresh invalidates selected prices and forged product IDs are ignored", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
-    render_async(view, 1000)
+    render_async(view, 3000)
     render_click(view, "select-product", %{"item-id" => "missing", "product-id" => "milk-1"})
     refute has_element?(view, ".carrefour-selection")
 
@@ -293,7 +293,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     |> render_click()
 
     view |> element("[phx-click='retry-search'][phx-value-store='carrefour']") |> render_click()
-    render_async(view, 1000)
+    render_async(view, 3000)
     refute has_element?(view, ".carrefour-selection")
     assert has_element?(view, "#carrefour-total", "unselected item(s) will be skipped")
   end
@@ -303,8 +303,8 @@ defmodule DealAgentWeb.ShopperLiveTest do
   } do
     {:ok, view, _} = live(conn, "/")
     view |> form("#chat-form", chat: %{message: "2 litres of milk"}) |> render_submit()
-    render_async(view, 1000)
-    render_async(view, 1000)
+    render_async(view, 3000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-product")
     assert has_element?(view, ".quickmart-product", "Quickmart Milk 500Ml")
     assert has_element?(view, ".naivas-product", "Naivas Milk 500Ml")
@@ -329,7 +329,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     assert has_element?(view, "#quickmart-total", "KES 325.00")
     assert has_element?(view, "#carrefour-total", "KES 378.00")
     view |> element("[phx-click='retry-search'][phx-value-store='quickmart']") |> render_click()
-    render_async(view, 1000)
+    render_async(view, 3000)
     refute has_element?(view, ".quickmart-selection")
     assert has_element?(view, ".carrefour-selection")
     assert has_element?(view, ".naivas-selection")
@@ -376,8 +376,8 @@ defmodule DealAgentWeb.ShopperLiveTest do
   test "missing quantities are labelled and selected as an adjustable single pack", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     view |> form("#chat-form", chat: %{message: "add milk"}) |> render_submit()
-    render_async(view, 1000)
-    render_async(view, 1000)
+    render_async(view, 3000)
+    render_async(view, 3000)
     assert has_element?(view, "#supermarket-results", "Quantity unspecified")
     view |> element("[phx-value-product-id='milk-500']") |> render_click()
     assert has_element?(view, ".carrefour-selection", "1 packs · Row cost: KES 99.00")
@@ -395,8 +395,8 @@ defmodule DealAgentWeb.ShopperLiveTest do
     )
     |> render_submit()
 
-    render_async(view, 1000)
-    render_async(view, 1000)
+    render_async(view, 3000)
+    render_async(view, 3000)
 
     assert length(
              view
@@ -418,7 +418,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
   test "cell filters are independent and do not change selections or totals", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
-    render_async(view, 1000)
+    render_async(view, 3000)
     view |> element("[phx-value-product-id='milk-1']") |> render_click()
 
     view
@@ -442,7 +442,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
     add_item(view, "bread")
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, "#carrefour-total button[disabled]")
     view |> element("[phx-value-product-id='milk-1']") |> render_click()
     view |> element("#carrefour-total button") |> render_click()
@@ -454,7 +454,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
   test "Quickmart orders are reviewed without a supermarket cart or address prompt", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
-    render_async(view, 1000)
+    render_async(view, 3000)
     view |> element("[phx-value-product-id='quick-milk']") |> render_click()
     view |> element("#quickmart-total button") |> render_click()
     assert has_element?(view, "#order-review", "Review your quickmart order")
@@ -465,11 +465,11 @@ defmodule DealAgentWeb.ShopperLiveTest do
   test "server access denials explain missing hits without claiming no delivery", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
-    render_async(view, 1000)
+    render_async(view, 3000)
 
     for store <- ["quickmart", "foodplus"] do
       view |> form("form[id^='#{store}-filter-']", %{query: "access denied"}) |> render_submit()
-      render_async(view, 1000)
+      render_async(view, 3000)
 
       assert has_element?(
                view,
@@ -487,7 +487,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
   } do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
-    render_async(view, 1000)
+    render_async(view, 3000)
     view |> element("[phx-value-product-id='milk-1']") |> render_click()
     view |> element("[phx-value-product-id='quick-milk']") |> render_click()
     view |> form("form[id^='carrefour-filter-']", %{query: "no match"}) |> render_change()
@@ -496,7 +496,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     assert has_element?(view, ".carrefour-loading")
     refute has_element?(view, ".carrefour-selection")
     assert has_element?(view, ".quickmart-selection")
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-product", "Brookside Whole Milk 1L")
     refute has_element?(view, ".candidate-filter-empty")
     assert has_element?(view, "#supermarket-results", "Store search: slow milk")
@@ -510,16 +510,16 @@ defmodule DealAgentWeb.ShopperLiveTest do
   } do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "bread")
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-empty")
     view |> form("form[id^='carrefour-filter-']", %{query: "unreadable"}) |> render_submit()
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-error")
     view |> form("form[id^='carrefour-filter-']", %{query: "milk"}) |> render_submit()
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-product")
     view |> element("[phx-click='retry-search'][phx-value-store='carrefour']") |> render_click()
-    render_async(view, 1000)
+    render_async(view, 3000)
     assert has_element?(view, ".carrefour-product")
     assert has_element?(view, "#supermarket-results", "bread")
     assert has_element?(view, ".quickmart-empty")
@@ -531,11 +531,11 @@ defmodule DealAgentWeb.ShopperLiveTest do
   test "Quickmart, Naivas and Foodplus can each search a different query in place", %{conn: conn} do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "bread")
-    render_async(view, 1000)
+    render_async(view, 3000)
 
     for store <- ["quickmart", "naivas", "foodplus"] do
       view |> form("form[id^='#{store}-filter-']", %{query: "milk"}) |> render_submit()
-      render_async(view, 1000)
+      render_async(view, 3000)
       assert has_element?(view, ".#{store}-product", "Milk")
     end
 

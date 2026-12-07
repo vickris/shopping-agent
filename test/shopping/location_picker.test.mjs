@@ -1,0 +1,73 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+
+const source = (await readFile(new URL('../../assets/js/location_picker.js', import.meta.url), 'utf8')).replace('import L from "leaflet"', 'const L = {}')
+const {LocationPicker, validPoint} = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const chosen = {latitude: -1.36, longitude: 36.92, accuracy: 0}
+
+function setup() {
+  const nodes = new Map(), events = new Map(), sent = [], dispatched = []
+  let closed = 0
+  const makeNode = () => ({listeners: new Map(), children: [], value: '', textContent: '', disabled: false,
+    addEventListener(name, fn) { this.listeners.set(name, fn) },
+    removeEventListener(name) { this.listeners.delete(name) },
+    replaceChildren() { this.children = [] }, appendChild(child) { this.children.push(child) }, focus() {},
+  })
+  const node = selector => { if (!nodes.has(selector)) nodes.set(selector, makeNode()); return nodes.get(selector) }
+  globalThis.document = {createElement: makeNode, querySelector: () => ({click: () => closed++})}
+  globalThis.window = {dispatchEvent: event => dispatched.push(event.type)}
+  const hook = {...LocationPicker, el: {querySelector: node, addEventListener() {}, removeEventListener() {}},
+    handleEvent: (name, fn) => events.set(name, fn),
+    pushEvent: (name, payload, callback) => sent.push({name, payload, callback})}
+  hook.mounted()
+  return {hook, node, sent, events, dispatched, closed: () => closed}
+}
+
+test('draft selections are local until confirmation, and the confirmed snapshot cannot change in flight', () => {
+  const {hook, sent, dispatched, closed} = setup()
+  hook.choose(chosen, 'Syokimau')
+  assert.equal(sent.length, 0)
+  hook.submit()
+  assert.equal(sent[0].name, 'confirm-location')
+  assert.deepEqual(sent[0].payload.coordinates, chosen)
+  hook.choose({latitude: 0, longitude: 0, accuracy: 0}, 'Different place')
+  sent[0].callback({accepted: true})
+  assert.deepEqual(hook.confirmed.coordinates, chosen)
+  assert.equal(closed(), 1)
+  assert.deepEqual(dispatched, ['store-location-started'])
+  hook.destroyed()
+})
+
+test('search only runs on submission; late GPS cannot overwrite a newly chosen pin', () => {
+  const {hook, node, sent, events} = setup()
+  node('[data-location-query]').value = 'Syokimau'
+  assert.equal(sent.length, 0)
+  hook.search({preventDefault() {}})
+  assert.deepEqual(sent[0].payload, {location_query: 'Syokimau'})
+  events.get('location-picker:results')({places: [{...chosen, label: 'Syokimau'}]})
+  node('[data-search-results]').children[0].listeners.get('click')()
+  assert.deepEqual(hook.draft, chosen)
+  assert.equal(sent.length, 1)
+  let success
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {geolocation: {getCurrentPosition: fn => { success = fn }}}})
+  try {
+    hook.gps()
+    hook.choose(chosen, 'Manually chosen')
+    success({coords: {latitude: -1.28, longitude: 36.81, accuracy: 10}})
+    assert.deepEqual(hook.draft, chosen)
+    assert.equal(hook.label, 'Manually chosen')
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original)
+    else delete globalThis.navigator
+    hook.destroyed()
+  }
+})
+
+test('invalid coordinates are rejected by the client', () => {
+  assert.equal(validPoint(chosen), true)
+  assert.equal(validPoint({...chosen, latitude: NaN}), false)
+  assert.equal(validPoint({...chosen, latitude: 91}), false)
+  assert.equal(validPoint({...chosen, accuracy: -1}), false)
+})

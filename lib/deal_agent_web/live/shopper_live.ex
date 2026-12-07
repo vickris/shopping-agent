@@ -92,6 +92,15 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:search_background, %{})
      |> assign(:delivery_sessions, %{})
      |> assign(:location_message, nil)
+     |> assign(:selected_location, nil)
+     |> assign(
+       :location_tile_url,
+       Application.get_env(
+         :deal_agent,
+         :location_tile_url,
+         "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+       )
+     )
      |> assign(:units, Item.units())
      |> assign(:messages, [])
      |> assign(:manual_entry_enabled, false)
@@ -139,6 +148,25 @@ defmodule DealAgentWeb.ShopperLive do
 
   defp load_reorder(socket, _), do: socket
 
+  defp draft_location(%{"label" => label} = point) do
+    case DealAgent.Delivery.Coordinates.normalize(point) do
+      {:ok, %{} = coordinates} -> %{coordinates: coordinates, label: label}
+      _ -> nil
+    end
+  end
+
+  defp draft_location(_), do: nil
+
+  defp order_location(nil), do: nil
+
+  defp order_location(%{coordinates: point, label: label}),
+    do: %{
+      "latitude" => point.latitude,
+      "longitude" => point.longitude,
+      "accuracy" => point.accuracy,
+      "label" => label
+    }
+
   defp order_defaults(socket, store) do
     source = socket.assigns.reorder_source
     customer = socket.assigns.current_customer
@@ -147,7 +175,9 @@ defmodule DealAgentWeb.ShopperLive do
       "branch_id" => confirmed_pickup(socket, store),
       "customer_name" => (source && source.customer_name) || (customer && customer.name) || "",
       "phone" => (source && source.phone) || (customer && customer.phone) || "",
-      "address" => (source && source.address) || "",
+      "address" =>
+        (socket.assigns.selected_location && socket.assigns.selected_location.label) ||
+          (source && source.address) || "",
       "instructions" => (source && source.instructions) || ""
     }
   end
@@ -183,6 +213,7 @@ defmodule DealAgentWeb.ShopperLive do
       {:ok, plan} ->
         assign(socket,
           order_plan: plan,
+          selected_location: draft_location(plan[:delivery_location]),
           order_request_key: draft_request_key(token),
           order_form:
             to_form(
@@ -190,7 +221,8 @@ defmodule DealAgentWeb.ShopperLive do
                 "customer_name" =>
                   (socket.assigns.current_customer && socket.assigns.current_customer.name) || "",
                 "phone" =>
-                  (socket.assigns.current_customer && socket.assigns.current_customer.phone) || ""
+                  (socket.assigns.current_customer && socket.assigns.current_customer.phone) || "",
+                "address" => get_in(plan, [:delivery_location, "label"]) || ""
               },
               as: :order
             )
@@ -229,7 +261,8 @@ defmodule DealAgentWeb.ShopperLive do
          order_plan:
            plan
            |> Map.put(:pickup_branch_id, confirmed_pickup(socket, plan.store))
-           |> Map.put(:pickup_branch_name, confirmed_pickup_name(socket, plan.store)),
+           |> Map.put(:pickup_branch_name, confirmed_pickup_name(socket, plan.store))
+           |> Map.put(:delivery_location, order_location(socket.assigns.selected_location)),
          order_request_key: Ecto.UUID.generate(),
          order_form: to_form(order_defaults(socket, plan.store), as: :order)
        )}
@@ -277,6 +310,61 @@ defmodule DealAgentWeb.ShopperLive do
     end
   end
 
+  def handle_event("search-location", %{"location_query" => query}, socket)
+      when is_binary(query) do
+    if String.length(String.trim(query)) in 3..200 do
+      {:noreply,
+       socket
+       |> cancel_async(:location_search)
+       |> start_async(:location_search, fn -> DealAgent.Delivery.Geocoder.search(query) end)}
+    else
+      {:noreply,
+       push_event(socket, "location-picker:results", %{
+         error: "Enter at least three characters to search for a place."
+       })}
+    end
+  end
+
+  def handle_event("open-location-settings", _, socket) do
+    {:noreply,
+     push_event(socket, "location-picker:state", %{location: socket.assigns.selected_location})}
+  end
+
+  def handle_event(
+        "confirm-location",
+        %{"coordinates" => point, "location_label" => label},
+        socket
+      ) do
+    with {:ok, %{} = normalized} <- DealAgent.Delivery.Coordinates.normalize(point),
+         true <- is_binary(label) and String.trim(label) != "" and String.length(label) <= 200,
+         false <- Enum.any?(socket.assigns.cart_jobs, fn {_, job} -> job.status != "closed" end) do
+      selected = %{coordinates: normalized, label: String.trim(label)}
+      current = socket.assigns.selected_location
+
+      if current && current.coordinates.latitude == normalized.latitude &&
+           current.coordinates.longitude == normalized.longitude do
+        {:reply, %{accepted: true, changed: false}, assign(socket, :selected_location, selected)}
+      else
+        {:noreply, updated} =
+          handle_event("location-detected", Map.put(point, "source", "map_picker"), socket)
+
+        {:reply, %{accepted: true, changed: true},
+         updated |> assign(:selected_location, selected) |> assign(:order_plan, nil)}
+      end
+    else
+      _ ->
+        {:reply,
+         %{
+           accepted: false,
+           message:
+             "Choose a valid location and close active store carts before changing your location."
+         }, socket}
+    end
+  end
+
+  def handle_event("confirm-location", _, socket),
+    do: {:reply, %{accepted: false, message: "Choose a location on the map first."}, socket}
+
   def handle_event("location-error", %{"reason" => reason}, socket) do
     message =
       case reason do
@@ -297,71 +385,78 @@ defmodule DealAgentWeb.ShopperLive do
   end
 
   def handle_event("location-detected", point, socket) do
-    with {:ok, %{} = _coordinates} <- DealAgent.Delivery.Coordinates.normalize(point),
-         false <- Enum.any?(socket.assigns.cart_jobs, fn {_, job} -> job.status != "closed" end) do
-      manual =
-        Map.filter(socket.assigns.delivery_sessions, fn {_, p} ->
-          Map.get(p, :source) == :manual_store
-        end)
-
-      auto_stores = Enum.reject(@stores, &Map.has_key?(manual, &1.id))
-
-      for {key, profile} <- socket.assigns.delivery_sessions,
-          not Map.has_key?(manual, key),
-          do: DeliverySessions.command(self(), profile.id, "close")
-
-      socket = Enum.reduce(auto_stores, socket, &invalidate_store(&2, &1))
-      socket = assign(socket, :delivery_sessions, %{})
-
-      profiles =
-        Map.new(auto_stores, fn store ->
-          profile =
-            case DeliverySessions.start(self(), store.id, "Near you", point) do
-              {:ok, id} ->
-                %{
-                  id: id,
-                  status: "opening",
-                  area: "Near you",
-                  label: nil,
-                  source: :browser_location,
-                  message: "Finding the store serving your current location…"
-                }
-
-              _ ->
-                nil
-            end
-
-          {store.id, profile}
-        end)
-        |> Map.reject(fn {_, value} -> is_nil(value) end)
-        |> Map.merge(manual)
-
-      {:noreply,
-       socket
-       |> assign(:delivery_sessions, profiles)
-       |> assign(
-         :location_message,
-         if(map_size(profiles) == length(@stores),
-           do: "Location received. Finding nearby service areas for each supermarket…",
-           else: "Some store browsers could not start. Refresh your location to retry."
-         )
-       )}
+    if socket.assigns.selected_location && not match?(%{"source" => "map_picker"}, point) do
+      {:noreply, socket}
     else
-      true ->
-        {:noreply,
-         assign(
-           socket,
-           :location_message,
-           "Close your active cart windows before changing the shopping location."
-         )}
+      with {:ok, %{} = _coordinates} <- DealAgent.Delivery.Coordinates.normalize(point),
+           false <- Enum.any?(socket.assigns.cart_jobs, fn {_, job} -> job.status != "closed" end) do
+        manual =
+          if point["source"] == "map_picker",
+            do: %{},
+            else:
+              Map.filter(socket.assigns.delivery_sessions, fn {_, p} ->
+                Map.get(p, :source) == :manual_store
+              end)
 
-      _ ->
+        auto_stores = Enum.reject(@stores, &Map.has_key?(manual, &1.id))
+
+        for {key, profile} <- socket.assigns.delivery_sessions,
+            not Map.has_key?(manual, key),
+            do: DeliverySessions.command(self(), profile.id, "close")
+
+        socket = Enum.reduce(auto_stores, socket, &invalidate_store(&2, &1))
+        socket = assign(socket, :delivery_sessions, %{})
+
+        profiles =
+          Map.new(auto_stores, fn store ->
+            profile =
+              case DeliverySessions.start(self(), store.id, "Near you", point) do
+                {:ok, id} ->
+                  %{
+                    id: id,
+                    status: "opening",
+                    area: "Near you",
+                    label: nil,
+                    source: :browser_location,
+                    message: "Finding the store serving your selected location…"
+                  }
+
+                _ ->
+                  nil
+              end
+
+            {store.id, profile}
+          end)
+          |> Map.reject(fn {_, value} -> is_nil(value) end)
+          |> Map.merge(manual)
+
         {:noreply,
-         assign(
-           socket,
+         socket
+         |> assign(:delivery_sessions, profiles)
+         |> assign(
            :location_message,
-           "The browser returned an invalid location. Try again or enter an area below."
+           if(map_size(profiles) == length(@stores),
+             do: "Location selected. Finding nearby service areas for each supermarket…",
+             else: "Some store browsers could not start. Refresh your location to retry."
+           )
          )}
+      else
+        true ->
+          {:noreply,
+           assign(
+             socket,
+             :location_message,
+             "Close your active cart windows before changing the shopping location."
+           )}
+
+        _ ->
+          {:noreply,
+           assign(
+             socket,
+             :location_message,
+             "The browser returned an invalid location. Try again or enter an area below."
+           )}
+      end
     end
   end
 
@@ -933,6 +1028,17 @@ defmodule DealAgentWeb.ShopperLive do
     {:noreply, apply_shopping_intent(socket, intent)}
   end
 
+  def handle_async(:location_search, {:ok, {:ok, places}}, socket),
+    do: {:noreply, push_event(socket, "location-picker:results", %{places: places})}
+
+  def handle_async(:location_search, _, socket),
+    do:
+      {:noreply,
+       push_event(socket, "location-picker:results", %{
+         error:
+           "Place search is busy or unavailable. Try again, use your current location, or choose a map pin."
+       })}
+
   def handle_async({:search_store, store_id, item_id, session_id, _} = task, outcome, socket) do
     context_valid =
       is_nil(session_id) or
@@ -1277,7 +1383,7 @@ defmodule DealAgentWeb.ShopperLive do
                           else:
                             if(location["confirmation"] == "geolocation",
                               do:
-                                "Using the store service area selected from your current location. Final delivery availability is checked at checkout.",
+                                "Using the store service area selected for your location. Final delivery availability is checked at checkout.",
                               else:
                                 if(location["confirmation"] == "store_address",
                                   do:
@@ -1546,7 +1652,7 @@ defmodule DealAgentWeb.ShopperLive do
         "catalogue"
 
       true ->
-        "locating"
+        "choose_location"
     end
   end
 

@@ -43,10 +43,13 @@ defmodule DealAgent.Orders do
     json_plan = plan |> Jason.encode!() |> Jason.decode!()
 
     draft =
-      Repo.insert!(%DealAgent.Orders.Draft{
-        plan: json_plan,
-        expires_at: DateTime.add(DealAgent.Accounts.now(), 1800)
-      })
+      Repo.insert!(
+        %DealAgent.Orders.Draft{
+          plan: json_plan,
+          expires_at: DateTime.add(DealAgent.Accounts.now(), 1800)
+        },
+        log: false
+      )
 
     Phoenix.Token.sign(DealAgentWeb.Endpoint, "order-draft", draft.id)
   end
@@ -63,6 +66,7 @@ defmodule DealAgent.Orders do
          store: p["store"],
          pickup_branch_id: p["pickup_branch_id"],
          pickup_branch_name: p["pickup_branch_name"],
+         delivery_location: p["delivery_location"],
          products:
            Enum.map(p["products"], fn line ->
              Map.new(~w(id name url query packs expected_price)a, &{&1, line[to_string(&1)]})
@@ -72,7 +76,7 @@ defmodule DealAgent.Orders do
          estimated_total: p["estimated_total"]
        }
        |> Map.reject(fn {key, value} ->
-         key in [:pickup_branch_id, :pickup_branch_name] and is_nil(value)
+         key in [:pickup_branch_id, :pickup_branch_name, :delivery_location] and is_nil(value)
        end)}
     else
       _ -> {:error, :expired_draft}
@@ -100,6 +104,7 @@ defmodule DealAgent.Orders do
 
     changeset =
       Order.changeset(%Order{customer_id: customer_id, placed_items: attrs["items"]}, attrs)
+      |> put_delivery_location(plan[:delivery_location])
 
     changeset =
       case attrs["branch_id"] do
@@ -122,7 +127,7 @@ defmodule DealAgent.Orders do
           end
       end
 
-    case Repo.insert(changeset) do
+    case Repo.insert(changeset, log: false) do
       {:ok, order} ->
         {:ok, order}
 
@@ -137,6 +142,20 @@ defmodule DealAgent.Orders do
         else
           {:error, changeset}
         end
+    end
+  end
+
+  defp put_delivery_location(changeset, nil), do: changeset
+
+  defp put_delivery_location(changeset, point) do
+    case DealAgent.Delivery.Coordinates.normalize(point) do
+      {:ok, %{} = point} ->
+        changeset
+        |> Ecto.Changeset.put_change(:delivery_latitude, point.latitude)
+        |> Ecto.Changeset.put_change(:delivery_longitude, point.longitude)
+
+      _ ->
+        Ecto.Changeset.add_error(changeset, :address, "choose a valid delivery location")
     end
   end
 

@@ -1,1 +1,1 @@
-{"name":"deal-agent-assets","private":true,"dependencies":{"notyf":"3.10.0"}}
+{"name":"deal-agent-assets","private":true,"dependencies":{"leaflet":"^1.9.4","notyf":"3.10.0"}}

@@ -349,3 +349,29 @@ Recheck the storefront and implement/verify its cart controls before enabling it
 After updating a running development server, reload the homepage and refresh your
 location to create the additional Foodplus session. No restart or credentials are
 needed for public searches.
+
+### Location picker
+
+Location settings uses bundled Leaflet and OpenStreetMap tiles. No Google Maps
+key is required. Users submit an area or public landmark search, adjust the pin,
+and confirm the location before supermarket lookups start. Device location is
+requested only after clicking **Use my current location**. The confirmed pin is
+retained in checkout and saved order drafts; private delivery details belong in
+the order form, not the public place search.
+
+Submitted searches use a Nominatim-compatible endpoint. Configure these optional
+runtime variables:
+
+- `LOCATION_GEOCODER_URL` (default `https://nominatim.openstreetmap.org/search`)
+- `LOCATION_GEOCODER_USER_AGENT` (set an identifying application/contact value)
+- `LOCATION_TILE_URL` (default OpenStreetMap standard tiles; retain attribution
+  and update attribution if changing to another provider)
+
+The server caches successful searches for 24 hours (empty results for five
+minutes), bounds the cache to 100 entries, and spaces requests by at least 1.1
+seconds across users on one application node. There is no autocomplete. For
+multiple application nodes or greater traffic, use a self-hosted or hosted
+geocoder with appropriate capacity: the public Nominatim limit applies to the
+whole application, not independently to each node. Follow the providers'
+[search policy](https://operations.osmfoundation.org/policies/nominatim/) and
+[tile policy](https://operations.osmfoundation.org/policies/tiles/).

@@ -29,6 +29,36 @@ defmodule DealAgent.CustomerOrdersTest do
       "address" => "Nairobi test address"
     }
 
+  test "a confirmed delivery pin survives sign-in drafts and is saved from the server plan" do
+    point = %{
+      "latitude" => -1.36,
+      "longitude" => 36.92,
+      "accuracy" => 0,
+      "label" => "Selected entrance"
+    }
+
+    selected = Map.put(plan(), :delivery_location, point)
+    assert {:ok, restored} = selected |> Orders.save_draft() |> Orders.load_draft()
+    assert restored.delivery_location == point
+
+    assert {:ok, order} =
+             Orders.place(
+               restored,
+               Map.merge(attrs(), %{"delivery_latitude" => 0, "delivery_longitude" => 0})
+             )
+
+    assert order.delivery_latitude == -1.36
+    assert order.delivery_longitude == 36.92
+
+    assert {:ok, unpinned} =
+             Orders.place(
+               plan(),
+               Map.merge(attrs(), %{"delivery_latitude" => 1, "delivery_longitude" => 1})
+             )
+
+    assert unpinned.delivery_latitude == nil
+  end
+
   test "ownership is server assigned and history is isolated" do
     a = Repo.insert!(%Customer{phone: "+254712345678"})
     b = Repo.insert!(%Customer{phone: "+254712345679"})

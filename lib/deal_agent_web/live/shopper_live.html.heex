@@ -89,7 +89,12 @@
     <button
       id="location-settings-button"
       type="button"
-      phx-click={show_modal(JS.push_focus(), "location-settings")}
+      phx-click={
+        JS.push("open-location-settings")
+        |> JS.push_focus()
+        |> show_modal("location-settings")
+        |> JS.dispatch("location-picker:open", to: "#location-picker")
+      }
       aria-haspopup="dialog"
       aria-controls="location-settings"
       class="service-button"
@@ -628,25 +633,75 @@
       <h2 id="delivery-heading" class="text-lg font-semibold">
         <span id="location-settings-title">Location settings</span>
       </h2>
-      <div id="browser-location" phx-hook="BrowserLocation" data-auto-location class="mt-3">
-        <button
-          type="button"
-          data-use-location
-          class="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
+      <p class="location-picker-intro">
+        Search for your delivery address, or move the map to position the pin.
+      </p>
+      <div
+        id="location-picker"
+        phx-hook="LocationPicker"
+        phx-update="ignore"
+        data-tile-url={@location_tile_url}
+      >
+        <form data-location-search class="location-search-form">
+          <label for="location-query">Search an area or public landmark</label>
+          <div>
+            <input
+              id="location-query"
+              data-location-query
+              name="location_query"
+              type="search"
+              placeholder="e.g. Syokimau or Gateway Mall"
+              autocomplete="off"
+              minlength="3"
+              maxlength="200"
+              required
+            /><button type="submit" data-search-button>Search</button>
+          </div>
+        </form>
+        <div
+          data-search-results
+          class="location-search-results"
+          aria-label="Matching places"
+          hidden
         >
-          Refresh my location
+        </div>
+        <button type="button" data-use-location class="location-current-button">
+          <.icon name="hero-map-pin" class="h-4 w-4" /> Use my current location
         </button>
-        <p class="mt-2 text-sm text-gray-600">
-          Compare catalogue prices with or without location access. Allow location access to check the service area or nearby branch for each supermarket. Your coordinates are shared with Carrefour, Quickmart, Naivas, Foodplus and their map providers in temporary store sessions.
-        </p>
-        <p
-          data-location-progress
-          role="status"
-          aria-live="polite"
-          class="mt-2 text-sm text-blue-700"
-        >
-        </p>
+        <div class="location-map-wrap">
+          <div
+            data-location-map
+            class="location-map"
+            role="region"
+            aria-label="Choose your delivery location on the map"
+          >
+          </div>
+          <div data-map-placeholder class="location-map-placeholder">
+            <.icon name="hero-map" class="h-10 w-10" />
+            <p>Open location settings to load the map.</p>
+          </div>
+          <div data-map-pin class="location-map-pin" hidden aria-hidden="true">
+            <.icon name="hero-map-pin-solid" class="h-9 w-9" />
+          </div>
+        </div>
+        <button type="button" data-use-map-centre class="location-centre-button" hidden>
+          Use the map centre
+        </button>
+        <p data-location-progress role="status" class="location-picker-status"></p>
+        <div class="location-choice">
+          <span class="eyebrow">DELIVERY LOCATION</span>
+          <p data-selected-address>Choose a place to continue</p>
+        </div>
+        <button type="button" data-confirm-location class="location-confirm-button" disabled>
+          Use this location
+        </button>
       </div>
+      <p class="location-sharing-note">
+        Your confirmed pin is used to find supermarket service areas and as the delivery destination for your order. Map tiles and submitted place searches are provided by OpenStreetMap. Your confirmed pin is shared with the supermarkets and their map providers. Add private delivery instructions when reviewing your order.
+      </p>
+      <p :if={@selected_location} id="selected-delivery-location" class="text-sm font-semibold">
+        Shopping near: {@selected_location.label}
+      </p>
       <p
         :if={@location_message}
         id="location-message"
@@ -657,7 +712,7 @@
         {@location_message}
       </p>
       <p class="mt-2 text-sm text-gray-600">
-        We select and confirm each store’s location automatically, then keep it for product searches.
+        We verify which store serves your selected location, then reuse that store for product searches.
       </p>
       <div
         :if={@remote_checkout_enabled}
@@ -873,7 +928,12 @@
         </div>
       </section>
     </section>
-    <button type="button" phx-click={hide_modal("location-settings")} class="service-button">
+    <button
+      type="button"
+      data-close-location
+      phx-click={hide_modal("location-settings")}
+      class="service-button"
+    >
       Done
     </button>
   </.modal>
@@ -1000,6 +1060,9 @@
     Review your {@order_plan.store} order
   </h2>
   <p>One supermarket per order. Only the selected items below are included.</p>
+  <p :if={@order_plan[:delivery_location]} id="order-selected-location">
+    Delivery pin: {@order_plan.delivery_location["label"]}
+  </p>
   <ul class="my-4">
     <li :for={line <- @order_plan.products}>
       {line.packs} × {line.name} — KES {line.expected_price} per pack

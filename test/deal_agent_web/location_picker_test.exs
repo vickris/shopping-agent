@@ -1,0 +1,59 @@
+defmodule DealAgentWeb.LocationPickerTest do
+  use DealAgentWeb.ConnCase, async: false
+  import Phoenix.LiveViewTest
+
+  test "the picker mounts without automatically requesting device location", %{conn: conn} do
+    {:ok, view, _} = live(conn, "/")
+    assert has_element?(view, "#location-picker[phx-hook=LocationPicker]")
+    assert has_element?(view, "[data-location-query][type=search]")
+    assert has_element?(view, "[data-confirm-location][disabled]")
+    refute has_element?(view, "[data-auto-location]")
+  end
+
+  test "a confirmed pin drives store setup and is carried through to order review", %{conn: conn} do
+    {conn, _} = log_in_customer(conn)
+    {:ok, view, _} = live(conn, "/")
+
+    render_hook(view, "confirm-location", %{
+      coordinates: %{latitude: -1.36, longitude: 36.92, accuracy: 0},
+      location_label: "Syokimau test entrance"
+    })
+
+    assert has_element?(view, "#selected-delivery-location", "Syokimau test entrance")
+    render_hook(view, "location-detected", %{latitude: -1.28, longitude: 36.81, accuracy: 5})
+    assert has_element?(view, "#selected-delivery-location", "Syokimau test entrance")
+    view |> form("#chat-form", chat: %{message: "1 litre of milk"}) |> render_submit()
+    render_async(view, 3000)
+    render_async(view, 3000)
+    # The mock delivery session returns a 500 ml product at the selected pin.
+    for _ <- 1..10 do
+      unless has_element?(view, ".carrefour-product button[phx-value-product-id='247170']"),
+        do: Process.sleep(20)
+    end
+
+    view |> element(".carrefour-product button[phx-value-product-id='247170']") |> render_click()
+
+    view
+    |> element("button[phx-click='review-order'][phx-value-store='carrefour']")
+    |> render_click()
+
+    assert has_element?(view, "#order-selected-location", "Syokimau test entrance")
+
+    assert has_element?(
+             view,
+             "#place-order-form textarea[name='order[address]']",
+             "Syokimau test entrance"
+           )
+  end
+
+  test "invalid pin input cannot replace the selected location", %{conn: conn} do
+    {:ok, view, _} = live(conn, "/")
+
+    render_hook(view, "confirm-location", %{
+      coordinates: %{latitude: 1000, longitude: 36.92},
+      location_label: "Invalid"
+    })
+
+    refute has_element?(view, "#selected-delivery-location")
+  end
+end
