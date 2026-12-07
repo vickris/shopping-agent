@@ -37,13 +37,24 @@
         id="store-readiness"
         phx-hook="StoreReadiness"
         data-state={store_readiness(@delivery_sessions, @location_message)}
+        data-estimate-seconds="45"
         data-busy={to_string(@agent_status == :thinking)}
         class="store-readiness"
       >
         <span data-readiness-icon class="search-spinner" aria-hidden="true"></span>
+        <span
+          data-readiness-countdown
+          role="timer"
+          aria-label="Estimated time remaining"
+          aria-live="off"
+        >
+          00:45
+        </span>
         <div>
           <p data-readiness-title role="status">Locating stores</p>
-          <p data-readiness-detail aria-live="off">You can start in about 30 seconds.</p>
+          <p data-readiness-detail aria-live="off">
+            Estimated time until the first supermarket is ready.
+          </p>
         </div>
       </div>
 

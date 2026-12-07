@@ -150,3 +150,5 @@ a { color:var(--teal); }
 .store-readiness .search-spinner { flex-shrink:0; color:var(--teal); margin:0; }
 #chat-form button:disabled { cursor:wait; opacity:0.55; }
 .store-readiness .search-spinner[hidden] { display:none; }
+.store-readiness [data-readiness-countdown] { font-size:1.25rem; line-height:1; font-weight:700; font-variant-numeric:tabular-nums; color:var(--teal); flex-shrink:0; }
+.store-readiness [data-readiness-countdown][hidden] { display:none; }

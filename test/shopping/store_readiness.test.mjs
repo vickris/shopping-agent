@@ -5,10 +5,11 @@ import {readFile} from 'node:fs/promises'
 const source = await readFile(new URL('../../assets/js/location.js', import.meta.url), 'utf8')
 const {StoreReadiness} = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 
-test('store countdown unlocks early, falls back after 30s and preserves assistant busy state', () => {
+test('store countdown unlocks early, keeps waiting after its estimate and preserves assistant busy state', () => {
   const original = {window: globalThis.window, document: globalThis.document, now: Date.now, interval: globalThis.setInterval, clear: globalThis.clearInterval}
   let now = 0
   let cleared = false
+  let tick
   const nodes = new Map()
   const node = selector => {
     if (!nodes.has(selector)) nodes.set(selector, {})
@@ -18,16 +19,21 @@ test('store countdown unlocks early, falls back after 30s and preserves assistan
   globalThis.window = {addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name)}
   globalThis.document = {querySelector: node}
   Date.now = () => now
-  globalThis.setInterval = () => 1
+  globalThis.setInterval = fn => { tick = fn; return 1 }
   globalThis.clearInterval = () => { cleared = true }
-  const hook = {...StoreReadiness, el: {dataset: {state: 'locating', busy: 'false'}, querySelector: node}}
+  const hook = {...StoreReadiness, el: {dataset: {state: 'locating', busy: 'false', estimateSeconds: '45'}, querySelector: node}}
   try {
     hook.mounted()
     assert.equal(node('#chat_message').disabled, true)
-    assert.match(node('[data-readiness-detail]').textContent, /30 seconds/)
+    assert.equal(node('[data-readiness-countdown]').textContent, '00:45')
+    now = 1000
+    tick()
+    assert.equal(node('[data-readiness-countdown]').textContent, '00:44')
     now = 12000
-    hook.renderReadiness()
-    assert.match(node('[data-readiness-detail]').textContent, /18 seconds/)
+    tick()
+    assert.equal(node('[data-readiness-countdown]').textContent, '00:33')
+    hook.updated()
+    assert.equal(node('[data-readiness-countdown]').textContent, '00:33')
     hook.el.dataset.state = 'ready'
     hook.updated()
     assert.equal(node('#chat_message').disabled, false)
@@ -36,10 +42,11 @@ test('store countdown unlocks early, falls back after 30s and preserves assistan
     hook.el.dataset.state = 'locating'
     listeners.get('store-location-started')()
     assert.equal(node('#chat_message').disabled, true)
-    now += 30000
+    now += 45000
     hook.renderReadiness()
-    assert.equal(node('#chat_message').disabled, false)
-    assert.match(node('[data-readiness-detail]').textContent, /checks continue/)
+    assert.equal(node('#chat_message').disabled, true)
+    assert.equal(node('[data-readiness-countdown]').textContent, '00:00')
+    assert.match(node('[data-readiness-detail]').textContent, /Taking a little longer/)
     hook.el.dataset.state = 'catalogue'
     hook.el.dataset.busy = 'true'
     hook.updated()

@@ -39,12 +39,15 @@ export const BrowserLocation = {
 }
 
 
-// Keep the wait bounded: location confirmation can finish earlier than the estimate.
+// The estimate is a clock, not a readiness signal: only a store confirmation unlocks nearby shopping.
 export const StoreReadiness = {
   mounted() {
-    this.deadline = Date.now() + 30000
+    // Initial estimate: first live confirmation ~30s plus the browser's 15s location budget.
+    // One Nairobi sample (2026-12-07); confirmation, not this estimate, determines readiness.
+    this.estimateMs = Number(this.el.dataset.estimateSeconds || 45) * 1000
+    this.deadline = Date.now() + this.estimateMs
     this.restart = () => {
-      this.deadline = Date.now() + 30000
+      this.deadline = Date.now() + this.estimateMs
       this.refreshing = true
       this.renderReadiness()
     }
@@ -59,15 +62,19 @@ export const StoreReadiness = {
   renderReadiness() {
     const state = this.refreshing ? "locating" : this.el.dataset.state
     const seconds = Math.max(0, Math.ceil((this.deadline - Date.now()) / 1000))
-    const waiting = state === "locating" && seconds > 0
+    const waiting = state === "locating"
     const title = waiting ? "Locating stores" : state === "ready" ? "Ready to shop" : "You can start shopping"
     const detail = waiting
-      ? `You can start in about ${seconds} ${seconds === 1 ? "second" : "seconds"}.`
+      ? seconds > 0
+        ? "Estimated time until the first supermarket is ready."
+        : "Taking a little longer. Waiting for a supermarket to confirm your location."
       : state === "ready"
         ? "A supermarket is located. Add your shopping list in chat."
-        : state === "locating"
-          ? "Compare catalogue prices while store checks continue."
-          : "Compare catalogue prices. You can retry in Location settings."
+        : "Compare catalogue prices. You can retry in Location settings."
+    const clock = this.el.querySelector("[data-readiness-countdown]")
+    clock.hidden = !waiting
+    const time = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
+    if (clock.textContent !== time) clock.textContent = time
     const titleNode = this.el.querySelector("[data-readiness-title]")
     const detailNode = this.el.querySelector("[data-readiness-detail]")
     if (titleNode.textContent !== title) titleNode.textContent = title
