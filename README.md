@@ -421,3 +421,16 @@ to the submitted-search provider if Geoapify fails. Map/GPS selection remains
 available. Typed location queries go to Geoapify when enabled; the key stays on
 the server, and the picker displays provider attribution. Check your Geoapify
 plan's current credit and rate limits before enabling it for production traffic.
+
+
+### Remembered shopping location
+
+After **Use this location** succeeds, the confirmed pin and label are saved in
+this browser's local storage. New visits and reconnects restore that pin and
+recheck supermarket service areas automatically; temporary retailer sessions
+and coverage confirmations are never persisted as proof of future availability.
+Draft pins and failed confirmations are not saved. Changing and confirming a
+location replaces the saved choice. Storage is separated for guests and each
+signed-in customer, and remains local to this browser (not synced across devices).
+Clearing this site's browser data removes the remembered location. Blocked or
+malformed storage does not prevent normal manual location selection.

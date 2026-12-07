@@ -642,6 +642,8 @@
         phx-update="ignore"
         data-tile-url={@location_tile_url}
         data-autocomplete={to_string(@location_autocomplete)}
+        data-location-storage-key={"deal-agent:location:v1:#{(@current_customer && @current_customer.id) || "guest"}"}
+        data-current-location={@selected_location && Jason.encode!(@selected_location)}
       >
         <form data-location-search class="location-search-form">
           <label for="location-query">Search an area or public landmark</label>
@@ -717,7 +719,7 @@
         </button>
       </div>
       <p class="location-sharing-note">
-        Your confirmed pin is used to find supermarket service areas and as the delivery destination for your order. Map tiles use OpenStreetMap. When suggestions are enabled, your typed location search is sent to Geoapify; otherwise only submitted searches go to OpenStreetMap. Your confirmed pin is shared with the supermarkets and their map providers. Add private delivery instructions when reviewing your order.
+        Your confirmed pin is remembered in this browser and used to find supermarket service areas and as the delivery destination for your order. Map tiles use OpenStreetMap. When suggestions are enabled, your typed location search is sent to Geoapify; otherwise only submitted searches go to OpenStreetMap. Your confirmed pin is shared with the supermarkets and their map providers. Add private delivery instructions when reviewing your order.
       </p>
       <p :if={@selected_location} id="selected-delivery-location" class="text-sm font-semibold">
         Shopping near: {@selected_location.label}

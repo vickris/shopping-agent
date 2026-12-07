@@ -6,7 +6,7 @@ const source = (await readFile(new URL('../../assets/js/location_picker.js', imp
 const {LocationPicker, validPoint} = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const chosen = {latitude: -1.36, longitude: 36.92, accuracy: 0}
 
-function setup() {
+function setup(dataset = {}) {
   const nodes = new Map(), events = new Map(), sent = [], dispatched = []
   let closed = 0
   const makeNode = () => ({attributes: new Map(), setAttribute(k,v) {this.attributes.set(k,v)}, removeAttribute(k) {this.attributes.delete(k)}, contains() {return false}, click() {this.listeners.get('click')?.()}, listeners: new Map(), children: [], value: '', textContent: '', disabled: false,
@@ -17,7 +17,7 @@ function setup() {
   const node = selector => { if (!nodes.has(selector)) nodes.set(selector, makeNode()); return nodes.get(selector) }
   globalThis.document = {createElement: makeNode, querySelector: () => ({click: () => closed++})}
   globalThis.window = {dispatchEvent: event => dispatched.push(event.type)}
-  const hook = {...LocationPicker, el: {dataset: {autocomplete: "false"}, querySelector: node, addEventListener() {}, removeEventListener() {}},
+  const hook = {...LocationPicker, el: {dataset: {autocomplete: "false", ...dataset}, querySelector: node, addEventListener() {}, removeEventListener() {}},
     handleEvent: (name, fn) => events.set(name, fn),
     pushEvent: (name, payload, callback) => sent.push({name, payload, callback})}
   hook.mounted()
@@ -104,4 +104,34 @@ test('submitted-only mode never sends autocomplete requests', async () => {
   await new Promise(resolve => setTimeout(resolve, 500))
   assert.equal(sent.length, 0)
   hook.destroyed()
+})
+
+
+test('confirmed locations survive a reload; drafts and rejected selections are not saved', () => {
+  const saved = new Map()
+  globalThis.localStorage = {getItem:k=>saved.get(k) || null, setItem:(k,v)=>saved.set(k,v), removeItem:k=>saved.delete(k)}
+  try {
+    const first = setup()
+    first.hook.choose(chosen, 'Saved entrance')
+    assert.equal(saved.size, 0)
+    first.hook.submit()
+    first.sent[0].callback({accepted:false})
+    assert.equal(saved.size, 0)
+    first.hook.submit()
+    first.sent[1].callback({accepted:true})
+    first.hook.destroyed()
+    const separateCustomer = setup({locationStorageKey:'deal-agent:location:v1:another-customer'})
+    assert.equal(separateCustomer.sent.length, 0)
+    separateCustomer.hook.destroyed()
+    const next = setup()
+    assert.equal(next.sent[0].name, 'restore-location')
+    assert.deepEqual(next.sent[0].payload.coordinates, chosen)
+    next.sent[0].callback({accepted:true, location:{coordinates:chosen, label:'Saved entrance'}})
+    assert.equal(next.hook.confirmed.label, 'Saved entrance')
+    next.hook.destroyed()
+    saved.set('deal-agent:location:v1:guest', '{bad json')
+    const corrupt = setup()
+    assert.equal(corrupt.sent.length, 0)
+    corrupt.hook.destroyed()
+  } finally { delete globalThis.localStorage }
 })

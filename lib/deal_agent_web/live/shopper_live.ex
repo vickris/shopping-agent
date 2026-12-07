@@ -366,6 +366,16 @@ defmodule DealAgentWeb.ShopperLive do
      push_event(socket, "location-picker:state", %{location: socket.assigns.selected_location})}
   end
 
+  def handle_event("restore-location", params, socket) do
+    if socket.assigns.selected_location do
+      {:reply, %{accepted: true, changed: false, location: socket.assigns.selected_location},
+       socket}
+    else
+      {:reply, reply, updated} = handle_event("confirm-location", params, socket)
+      {:reply, Map.put(reply, :location, updated.assigns.selected_location), updated}
+    end
+  end
+
   def handle_event(
         "confirm-location",
         %{"coordinates" => point, "location_label" => label},

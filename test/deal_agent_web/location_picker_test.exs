@@ -56,4 +56,38 @@ defmodule DealAgentWeb.LocationPickerTest do
 
     refute has_element?(view, "#selected-delivery-location")
   end
+
+  test "restoring a saved pin initializes stores and never replaces a newer selection", %{
+    conn: conn
+  } do
+    {:ok, view, _} = live(conn, "/")
+
+    saved = %{
+      coordinates: %{latitude: -1.36, longitude: 36.92, accuracy: 0},
+      location_label: "Saved Syokimau entrance"
+    }
+
+    render_hook(view, "restore-location", saved)
+    assert has_element?(view, "#selected-delivery-location", "Saved Syokimau entrance")
+
+    sessions =
+      :sys.get_state(DealAgent.Delivery.Sessions)
+      |> Map.filter(fn {_, session} -> session.owner == view.pid end)
+
+    render_hook(view, "restore-location", saved)
+
+    current =
+      :sys.get_state(DealAgent.Delivery.Sessions)
+      |> Map.filter(fn {_, session} -> session.owner == view.pid end)
+
+    assert Map.keys(current) == Map.keys(sessions)
+
+    render_hook(view, "restore-location", %{
+      coordinates: %{latitude: -1.28, longitude: 36.81},
+      location_label: "Stale cached pin"
+    })
+
+    assert has_element?(view, "#selected-delivery-location", "Saved Syokimau entrance")
+    refute has_element?(view, "#selected-delivery-location", "Stale cached pin")
+  end
 end

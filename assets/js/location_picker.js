@@ -107,6 +107,7 @@ export const LocationPicker = {
         this.setSaving(false)
         if (reply.accepted) {
           this.confirmed = {coordinates, label}
+          this.rememberLocation(this.confirmed)
           this.status.textContent = "Location selected. Finding stores near you…"
           if (reply.changed !== false) window.dispatchEvent(new CustomEvent("store-location-started"))
           document.querySelector("[data-close-location]")?.click()
@@ -132,9 +133,39 @@ export const LocationPicker = {
     })
     this.handleEvent("location-picker:state", ({location}) => {
       this.confirmed = location
+      if (location) this.rememberLocation(location)
       if (this.map && this.intent === this.openIntent) { this.restore(); this.openIntent = this.intent }
     })
+    this.restoreSavedLocation()
   },
+  rememberLocation(location) {
+    try {
+      localStorage.setItem(this.el.dataset.locationStorageKey || "deal-agent:location:v1:guest", JSON.stringify(location))
+    } catch {} // Storage may be unavailable; the current session still works.
+  },
+  restoreSavedLocation() {
+    if (this.restoringLocation) return
+    try {
+      const key = this.el.dataset.locationStorageKey || "deal-agent:location:v1:guest"
+      const server = this.el.dataset.currentLocation
+      const raw = server || localStorage.getItem(key)
+      if (!raw) return
+      const saved = JSON.parse(raw)
+      if (!validPoint(saved.coordinates) || typeof saved.label !== "string" || !saved.label.trim() || saved.label.length > 200) {
+        localStorage.removeItem(key)
+        return
+      }
+      this.restoringLocation = true
+      this.pushEvent("restore-location", {coordinates: saved.coordinates, location_label: saved.label}, reply => {
+        this.restoringLocation = false
+        if (this.dead || !reply.accepted) return
+        this.confirmed = reply.location
+        this.rememberLocation(reply.location)
+        if (this.map && this.intent === this.openIntent) { this.restore(); this.openIntent = this.intent }
+      })
+    } catch {} // Ignore malformed or blocked browser storage.
+  },
+  reconnected() { this.restoringLocation = false; this.restoreSavedLocation() },
   openMap() {
     if (!this.map) {
       this.map = L.map(this.el.querySelector("[data-location-map]"), {scrollWheelZoom: false, maxZoom: 19}).setView([-1.2864, 36.8172], 12)

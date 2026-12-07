@@ -294,3 +294,30 @@ test('location autocomplete opens accessible suggestions and selects with the ke
     assert.deepEqual(await page.evaluate(()=>window.events.map(event=>event.name)), ['suggest-location']);
   });
 });
+
+test('remembered location survives a real page reload without another location choice', async () => {
+  const source = (await readFile(new URL('../../assets/js/location_picker.js', import.meta.url), 'utf8'))
+    .replace('import L from "leaflet"', 'const L = {}');
+  const html = `<div id="location"><form data-location-search><input data-location-query><button data-search-button>Search</button></form>
+    <button data-use-location>GPS</button><button data-use-map-centre>Map centre</button><div data-search-results hidden></div>
+    <p data-location-progress></p><p data-selected-address></p><button data-confirm-location disabled>Use this location</button></div>`;
+  await fixture('https://shop.test/', html, async page => {
+    const mount = () => page.evaluate(async source => {
+      const {LocationPicker} = await import('data:text/javascript,' + encodeURIComponent(source));
+      window.events = [];
+      window.hook = {...LocationPicker, el:document.querySelector('#location'), handleEvent:()=>{},
+        pushEvent:(name, data, done)=>{
+          window.events.push(name);
+          done?.({accepted:true, changed:false, location:{coordinates:data.coordinates, label:data.location_label}});
+        }};
+      window.hook.mounted();
+    }, source);
+    await mount();
+    await page.evaluate(() => window.hook.choose({latitude:-1.36, longitude:36.92, accuracy:0}, 'Saved entrance'));
+    await page.getByRole('button',{name:'Use this location'}).click();
+    await page.reload();
+    await mount();
+    assert.deepEqual(await page.evaluate(()=>window.events), ['restore-location']);
+    assert.equal(await page.evaluate(()=>window.hook.confirmed.label), 'Saved entrance');
+  });
+});
