@@ -9,6 +9,7 @@ defmodule DealAgent.Application do
   def start(_type, _args) do
     children =
       [
+        {DealAgent.Supermarkets.SearchCache, []},
         {DealAgent.Supermarkets.SearchQueue, :carrefour},
         {DealAgent.Supermarkets.SearchQueue, :quickmart},
         {DealAgent.Supermarkets.SearchQueue, :naivas},

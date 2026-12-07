@@ -1,3 +1,4 @@
+import {waitForQuickmartSearch} from './quickmart_storefront.mjs';
 import {discoverPickup} from './pickup_location.mjs';
 import {loadCarrefourImages} from './carrefour_images.mjs';
 import {waitForNaivasSearch,selectNaivasPickupStore} from './naivas_storefront.mjs';
@@ -167,6 +168,7 @@ input.on('line',async line=>{
       await navigate(url);
       await assertLocation();
       if(setup.store==='naivas')await waitForNaivasSearch(page);
+      else if(setup.store==='quickmart')await waitForQuickmartSearch(page);
       else await page.locator(setup.store==='quickmart'
         ? '#products-listing .productInfoJs, #frmProductSearchPaging input[name="recordDisplayCount"][value="0"]'
         : setup.store==='naivas' ? 'div.border-naivas-bg a span.line-clamp-2, h2:has-text("0 Search Results Found")'

@@ -15,7 +15,70 @@ defmodule DealAgent.Supermarkets.BrowserClient do
   }
 
   def search(query, store, opts \\ []) do
-    DealAgent.Supermarkets.SearchQueue.run(store, fn -> fetch(query, store, opts) end)
+    scope = Keyword.get(opts, :delivery_session, :catalogue)
+    key = {store, scope, query |> String.trim() |> String.downcase()}
+
+    cache? =
+      Application.get_env(:deal_agent, :search_cache_enabled, true) and
+        Keyword.get(
+          opts,
+          :cache_enabled,
+          not Enum.any?(
+            [:runner, :node_executable, :request_options],
+            &Keyword.has_key?(opts, &1)
+          )
+        )
+
+    refresh? = Keyword.get(opts, :force_refresh, false)
+
+    # Location requirements must be enforced even when a catalogue snapshot exists.
+    if scope == :catalogue and Application.get_env(:deal_agent, :require_delivery_location, true) and
+         not Keyword.get(opts, :comparison_only, false) do
+      {:error, :location_unconfirmed}
+    else
+      case if(cache? and not refresh?,
+             do: DealAgent.Supermarkets.SearchCache.get(key),
+             else: :miss
+           ) do
+        {:ok, products} ->
+          {:ok, products}
+
+        :miss ->
+          DealAgent.Supermarkets.SearchQueue.run(store, fn ->
+            # Check again after queueing: identical in-flight requests share the first result.
+            case if(cache? and not refresh?,
+                   do: DealAgent.Supermarkets.SearchCache.get(key),
+                   else: :miss
+                 ) do
+              {:ok, products} ->
+                {:ok, products}
+
+              :miss ->
+                result = fetch(query, store, opts)
+
+                result =
+                  if store == :quickmart and
+                       result in [{:ok, []}, {:error, :unexpected_search_response}],
+                     do: fetch(query, store, opts),
+                     else: result
+
+                case result do
+                  {:ok, products} when cache? and products != [] ->
+                    DealAgent.Supermarkets.SearchCache.put(
+                      key,
+                      products,
+                      Keyword.get(opts, :cache_ttl_ms, 300_000)
+                    )
+
+                  _ ->
+                    :ok
+                end
+
+                result
+            end
+          end)
+      end
+    end
   end
 
   defp fetch(query, store, opts) do

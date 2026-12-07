@@ -1,3 +1,4 @@
+import {waitForQuickmartSearch} from './quickmart_storefront.mjs';
 import {loadCarrefourImages} from './carrefour_images.mjs';
 import {waitForNaivasSearch} from './naivas_storefront.mjs';
 // Fetch the public search page in an isolated, temporary browser context.
@@ -54,6 +55,7 @@ try {
     // Wait for real product cards or the explicit empty state. A blank page,
     // a challenge or a timeout must never become an empty search result.
     if(store === "naivas")await waitForNaivasSearch(page);
+    else if(store === "quickmart")await waitForQuickmartSearch(page);
     else await page.locator(store === "quickmart"
       ? "#products-listing .productInfoJs, #frmProductSearchPaging input[name='recordDisplayCount'][value='0']"
       : store === "foodplus" ? ".products-grid li.product-item, .message.notice:has-text('Your search returned no results')"

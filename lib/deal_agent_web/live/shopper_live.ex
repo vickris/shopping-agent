@@ -86,6 +86,9 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:order_form, to_form(%{}, as: :order))
      |> assign(:candidate_filters, %{})
      |> assign(:store_queries, %{})
+     |> assign(:search_requests, %{})
+     |> assign(:search_pending, MapSet.new())
+     |> assign(:search_notices, %{})
      |> assign(:delivery_sessions, %{})
      |> assign(:location_message, nil)
      |> assign(:units, Item.units())
@@ -673,14 +676,14 @@ defmodule DealAgentWeb.ShopperLive do
       is_nil(item) or is_nil(store) ->
         {:noreply, socket}
 
-      Map.get(socket.assigns[store.results_key], item_id) == :loading ->
+      MapSet.member?(socket.assigns.search_pending, {store.id, item_id}) ->
         {:noreply, socket}
 
       query == "" or String.length(query) > 200 ->
         {:noreply, put_flash(socket, :error, "Enter a supermarket search of 1–200 characters.")}
 
       true ->
-        {:noreply, search_store(socket, item, store, query)}
+        {:noreply, search_store(socket, item, store, query, true)}
     end
   end
 
@@ -694,6 +697,7 @@ defmodule DealAgentWeb.ShopperLive do
 
     with store when not is_nil(store) <- store_for(params),
          %Item{} <- item,
+         false <- MapSet.member?(socket.assigns.search_pending, {store.id, item_id}),
          {:ok, result} <- Map.get(socket.assigns[store.results_key], item_id),
          product when not is_nil(product) <- Enum.find(result.products, &(&1.id == product_id)),
          false <- Selection.selected?(socket.assigns[store.selections_key][item_id], product_id),
@@ -777,8 +781,8 @@ defmodule DealAgentWeb.ShopperLive do
     item = Enum.find(socket.assigns.shopping_list.items, &(&1.id == item_id))
     store = store_for(params)
 
-    if item && store && Map.get(socket.assigns[store.results_key], item_id) != :loading do
-      {:noreply, search_store(socket, item, store)}
+    if item && store && not MapSet.member?(socket.assigns.search_pending, {store.id, item_id}) do
+      {:noreply, search_store(socket, item, store, nil, true)}
     else
       {:noreply, socket}
     end
@@ -928,30 +932,23 @@ defmodule DealAgentWeb.ShopperLive do
     {:noreply, apply_shopping_intent(socket, intent)}
   end
 
-  def handle_async({:search_store, store_id, item_id, session_id}, {:ok, result}, socket) do
-    if get_in(socket.assigns.delivery_sessions, [store_id, :id]) == session_id and
-         get_in(socket.assigns.delivery_sessions, [store_id, :status]) == "confirmed" do
+  def handle_async({:search_store, store_id, item_id, session_id, _} = task, outcome, socket) do
+    context_valid =
+      is_nil(session_id) or
+        (get_in(socket.assigns.delivery_sessions, [store_id, :id]) == session_id and
+           get_in(socket.assigns.delivery_sessions, [store_id, :status]) == "confirmed")
+
+    if socket.assigns.search_requests[{store_id, item_id}] == task and context_valid do
+      result =
+        case outcome do
+          {:ok, result} -> result
+          {:exit, _} -> {:error, :search_failed}
+        end
+
       {:noreply, put_search_result(socket, store_id, item_id, result)}
     else
       {:noreply, socket}
     end
-  end
-
-  def handle_async({:search_store, store_id, item_id, session_id}, {:exit, _}, socket) do
-    if get_in(socket.assigns.delivery_sessions, [store_id, :id]) == session_id and
-         get_in(socket.assigns.delivery_sessions, [store_id, :status]) == "confirmed" do
-      {:noreply, put_search_result(socket, store_id, item_id, {:error, :location_unconfirmed})}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  def handle_async({:search_store, store_id, item_id}, {:ok, result}, socket) do
-    {:noreply, put_search_result(socket, store_id, item_id, result)}
-  end
-
-  def handle_async({:search_store, store_id, item_id}, {:exit, _reason}, socket) do
-    {:noreply, put_search_result(socket, store_id, item_id, {:error, :search_failed})}
   end
 
   def handle_async(
@@ -1207,111 +1204,122 @@ defmodule DealAgentWeb.ShopperLive do
              )}
 
           %{"type" => "confirmed", "location" => location} ->
-            choices =
-              if store_id == "naivas" and location["confirmation"] == "store_address",
-                do: socket.assigns.naivas_selections,
-                else: %{}
+            if profile.status == "confirmed" and profile.label == location["label"] and
+                 Map.get(profile, :branch_id) == location["branch_id"] and
+                 Map.get(profile, :branch) == location["branch"] and
+                 Map.get(profile, :confirmation) == location["confirmation"] do
+              {:noreply, socket}
+            else
+              choices =
+                if store_id == "naivas" and location["confirmation"] == "store_address",
+                  do: socket.assigns.naivas_selections,
+                  else: %{}
 
-            socket = invalidate_store(socket, store)
+              socket = invalidate_store(socket, store)
 
-            socket =
-              if store_id == "naivas",
-                do: assign(socket, :naivas_address_choices, choices),
-                else: socket
+              socket =
+                if store_id == "naivas",
+                  do: assign(socket, :naivas_address_choices, choices),
+                  else: socket
 
-            socket =
-              if store_id == "naivas" and
-                   location["confirmation"] in ["store_address", "store_pickup"] and
-                   is_nil(socket.assigns.cart_jobs[store_id]),
-                 do: assign(socket, :remote_store, nil),
-                 else: socket
+              socket =
+                if store_id == "naivas" and
+                     location["confirmation"] in ["store_address", "store_pickup"] and
+                     is_nil(socket.assigns.cart_jobs[store_id]),
+                   do: assign(socket, :remote_store, nil),
+                   else: socket
 
-            pickup_message =
-              if location["confirmation"] == "store_pickup",
-                do:
-                  "Naivas pickup store confirmed. Your rider collects from this branch; supermarket delivery coverage is not implied."
+              pickup_message =
+                if location["confirmation"] == "store_pickup",
+                  do:
+                    "Naivas pickup store confirmed. Your rider collects from this branch; supermarket delivery coverage is not implied."
 
-            updated =
-              %{
-                profile
-                | status: "confirmed",
-                  label: location["label"],
-                  message:
-                    pickup_message ||
-                      if(location["confirmation"] == "user_override",
-                        do:
-                          "Using your supplied area. Naivas has not verified delivery there; check the address and availability at checkout.",
-                        else:
-                          if(location["confirmation"] == "geolocation",
-                            do:
-                              "Using the store service area selected from your current location. Final delivery availability is checked at checkout.",
-                            else:
-                              if(location["confirmation"] == "store_address",
-                                do:
-                                  "Naivas saved your delivery address. You can select items and prepare your cart.",
-                                else:
-                                  "Using the delivery location you confirmed in the store window."
-                              )
-                          )
-                      )
-              }
-              |> Map.put(:confirmation, location["confirmation"])
-              |> Map.put(:branch_id, location["branch_id"])
-              |> Map.put(:branch, location["branch"])
+              updated =
+                %{
+                  profile
+                  | status: "confirmed",
+                    label: location["label"],
+                    message:
+                      pickup_message ||
+                        if(location["confirmation"] == "user_override",
+                          do:
+                            "Using your supplied area. Naivas has not verified delivery there; check the address and availability at checkout.",
+                          else:
+                            if(location["confirmation"] == "geolocation",
+                              do:
+                                "Using the store service area selected from your current location. Final delivery availability is checked at checkout.",
+                              else:
+                                if(location["confirmation"] == "store_address",
+                                  do:
+                                    "Naivas saved your delivery address. You can select items and prepare your cart.",
+                                  else:
+                                    "Using the delivery location you confirmed in the store window."
+                                )
+                            )
+                        )
+                }
+                |> Map.put(:confirmation, location["confirmation"])
+                |> Map.put(:branch_id, location["branch_id"])
+                |> Map.put(:branch, location["branch"])
 
-            pickup_branch =
-              case DealAgent.Dispatch.Catalogue.remember(store_id, location["pickup"]) do
-                {:ok, branch} ->
-                  branch
+              pickup_branch =
+                case DealAgent.Dispatch.Catalogue.remember(store_id, location["pickup"]) do
+                  {:ok, branch} ->
+                    branch
 
-                _ ->
-                  case store_id do
-                    "naivas" ->
-                      if is_binary(location["branch"]),
-                        do: DealAgent.Dispatch.NaivasLocations.resolve(location["branch"])
+                  _ ->
+                    case store_id do
+                      "naivas" ->
+                        if is_binary(location["branch"]),
+                          do: DealAgent.Dispatch.NaivasLocations.resolve(location["branch"])
 
-                    "carrefour" ->
-                      DealAgent.Dispatch.CarrefourLocations.resolve(location["branch"])
+                      "carrefour" ->
+                        DealAgent.Dispatch.CarrefourLocations.resolve(location["branch"])
 
-                    _ ->
-                      DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
-                  end
-              end
+                      _ ->
+                        DealAgent.Dispatch.Catalogue.find(store_id, location["branch"])
+                    end
+                end
 
-            updated = Map.put(updated, :pickup_branch_id, pickup_branch && pickup_branch.id)
+              updated = Map.put(updated, :pickup_branch_id, pickup_branch && pickup_branch.id)
 
-            socket =
-              assign(
-                clear_flash(socket, :error),
-                :delivery_sessions,
-                Map.put(socket.assigns.delivery_sessions, store_id, updated)
-              )
-
-            socket =
-              if store_id == "naivas" and location["confirmation"] == "store_pickup" do
-                DealAgent.Accounts.StorePreferences.remember_naivas(
-                  socket.assigns.current_customer,
-                  location["branch"] || location["label"]
-                )
-
+              socket =
                 assign(
-                  socket,
-                  :saved_naivas_stores,
-                  DealAgent.Accounts.StorePreferences.naivas(socket.assigns.current_customer)
+                  clear_flash(socket, :error),
+                  :delivery_sessions,
+                  Map.put(socket.assigns.delivery_sessions, store_id, updated)
                 )
-              else
-                socket
-              end
 
-            socket =
-              if store_id == "naivas" and location["confirmation"] == "store_pickup",
-                do: assign(socket, :pending_address_store, nil),
-                else: socket
+              socket =
+                if store_id == "naivas" and location["confirmation"] == "store_pickup" do
+                  DealAgent.Accounts.StorePreferences.remember_naivas(
+                    socket.assigns.current_customer,
+                    location["branch"] || location["label"]
+                  )
 
-            socket = location_progress(socket)
+                  assign(
+                    socket,
+                    :saved_naivas_stores,
+                    DealAgent.Accounts.StorePreferences.naivas(socket.assigns.current_customer)
+                  )
+                else
+                  socket
+                end
 
-            {:noreply,
-             Enum.reduce(socket.assigns.shopping_list.items, socket, &search_store(&2, &1, store))}
+              socket =
+                if store_id == "naivas" and location["confirmation"] == "store_pickup",
+                  do: assign(socket, :pending_address_store, nil),
+                  else: socket
+
+              socket = location_progress(socket)
+
+              {:noreply,
+               Enum.reduce(
+                 socket.assigns.shopping_list.items,
+                 socket,
+                 &search_store(&2, &1, store)
+               )}
+            end
 
           %{"type" => type} when type in ["closed", "invalidated"] ->
             socket = invalidate_store(socket, store)
@@ -1337,7 +1345,11 @@ defmodule DealAgentWeb.ShopperLive do
                 do: assign(socket, :remote_store, nil),
                 else: socket
 
-            {:noreply, assign(socket, :delivery_sessions, profiles)}
+            {:noreply,
+             socket
+             |> assign(:delivery_sessions, profiles)
+             |> search_store_items(store)
+             |> location_progress()}
 
           %{"type" => "setup", "status" => "unavailable", "message" => message} = event ->
             socket = invalidate_store(socket, store)
@@ -1582,16 +1594,20 @@ defmodule DealAgentWeb.ShopperLive do
     Enum.reduce(socket.assigns.stores, socket, &search_store(&2, item, &1))
   end
 
-  defp search_store(socket, item, store, query \\ nil) do
+  defp search_store(socket, item, store, query \\ nil, force_refresh \\ false) do
     if Enum.any?(socket.assigns.stores, &(&1.id == store.id)),
-      do: do_search_store(socket, item, store, query),
+      do: do_search_store(socket, item, store, query, force_refresh),
       else: socket
   end
 
-  defp do_search_store(socket, item, store, query) do
+  defp do_search_store(socket, item, store, query, force_refresh) do
     query = query || Map.get(socket.assigns.store_queries, {store.id, item.id}, item.name)
     search_item = %{item | name: query}
-    options = Application.get_env(:deal_agent, store.options_key, [])
+
+    options =
+      Application.get_env(:deal_agent, store.options_key, [])
+      |> Keyword.put(:force_refresh, force_refresh)
+
     profile = socket.assigns.delivery_sessions[store.id]
 
     socket =
@@ -1624,13 +1640,33 @@ defmodule DealAgentWeb.ShopperLive do
           options
       end
 
-    task =
-      if confirmed,
-        do: {:search_store, store.id, item.id, profile.id},
-        else: {:search_store, store.id, item.id}
+    socket = cancel_store_search(socket, store.id, item.id)
+    key = {store.id, item.id}
+    task = {:search_store, store.id, item.id, if(confirmed, do: profile.id), make_ref()}
+    previous = socket.assigns[store.results_key][item.id]
+
+    keep_previous =
+      case previous do
+        {:ok, result} ->
+          result.query == query and result.products != [] and
+            Map.get(result.metadata || %{}, :delivery_session_id) == if(confirmed, do: profile.id)
+
+        _ ->
+          false
+      end
 
     socket
-    |> assign(store.results_key, Map.put(socket.assigns[store.results_key], item.id, :loading))
+    |> assign(:search_requests, Map.put(socket.assigns.search_requests, key, task))
+    |> assign(:search_pending, MapSet.put(socket.assigns.search_pending, key))
+    |> assign(:search_notices, Map.delete(socket.assigns.search_notices, key))
+    |> assign(
+      store.results_key,
+      Map.put(
+        socket.assigns[store.results_key],
+        item.id,
+        if(keep_previous, do: previous, else: :loading)
+      )
+    )
     |> start_async(task, fn ->
       response = store.adapter.search(search_item, options)
 
@@ -1674,6 +1710,21 @@ defmodule DealAgentWeb.ShopperLive do
     end)
   end
 
+  defp cancel_store_search(socket, store_id, item_id) do
+    key = {store_id, item_id}
+
+    socket =
+      case socket.assigns.search_requests[key] do
+        nil -> socket
+        task -> cancel_async(socket, task)
+      end
+
+    socket
+    |> assign(:search_requests, Map.delete(socket.assigns.search_requests, key))
+    |> assign(:search_pending, MapSet.delete(socket.assigns.search_pending, key))
+    |> assign(:search_notices, Map.delete(socket.assigns.search_notices, key))
+  end
+
   defp search_store_items(socket, store) do
     Enum.reduce(socket.assigns.shopping_list.items, socket, &search_store(&2, &1, store))
   end
@@ -1681,12 +1732,7 @@ defmodule DealAgentWeb.ShopperLive do
   defp invalidate_store(socket, store) do
     socket =
       Enum.reduce(socket.assigns.shopping_list.items, socket, fn item, acc ->
-        acc = cancel_async(acc, {:search_store, store.id, item.id})
-
-        case socket.assigns.delivery_sessions[store.id] do
-          %{id: id} -> cancel_async(acc, {:search_store, store.id, item.id, id})
-          _ -> acc
-        end
+        cancel_store_search(acc, store.id, item.id)
       end)
 
     socket =
@@ -1841,8 +1887,39 @@ defmodule DealAgentWeb.ShopperLive do
 
     if store && Enum.any?(socket.assigns.stores, &(&1.id == store_id)) &&
          Enum.any?(socket.assigns.shopping_list.items, &(&1.id == item_id)) do
+      key = {store_id, item_id}
+      previous = socket.assigns[store.results_key][item_id]
+
+      keep_previous =
+        match?({:ok, %{products: [_ | _]}}, previous) and
+          (match?({:error, _}, result) or match?({:ok, %{products: []}}, result))
+
+      socket =
+        socket
+        |> assign(:search_requests, Map.delete(socket.assigns.search_requests, key))
+        |> assign(:search_pending, MapSet.delete(socket.assigns.search_pending, key))
+        |> assign(
+          :search_notices,
+          if(keep_previous,
+            do:
+              Map.put(
+                socket.assigns.search_notices,
+                key,
+                "Refresh did not return usable results. Previous results are shown; verify prices and availability or search again."
+              ),
+            else: Map.delete(socket.assigns.search_notices, key)
+          )
+        )
+
       socket
-      |> assign(store.results_key, Map.put(socket.assigns[store.results_key], item_id, result))
+      |> assign(
+        store.results_key,
+        Map.put(
+          socket.assigns[store.results_key],
+          item_id,
+          if(keep_previous, do: previous, else: result)
+        )
+      )
       |> restore_address_choice(store_id, item_id, result)
     else
       socket
@@ -1930,12 +2007,7 @@ defmodule DealAgentWeb.ShopperLive do
 
       acc =
         Enum.reduce(removed_ids, acc, fn id, current ->
-          current = cancel_async(current, {:search_store, store.id, id})
-
-          case socket.assigns.delivery_sessions[store.id] do
-            %{id: session_id} -> cancel_async(current, {:search_store, store.id, id, session_id})
-            _ -> current
-          end
+          cancel_store_search(current, store.id, id)
         end)
 
       acc

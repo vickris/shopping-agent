@@ -80,3 +80,29 @@ and unit separately for each item, and allows unspecified quantities. Batches of
 all stores through their separate browser queues. Single-item and existing list
 commands retain their original contracts. Transport fallback stays conservative:
 ambiguous multi-item prose is not guessed locally.
+
+## Search reliability and caching
+
+Nonempty browser search results are reused for five minutes by default. The
+in-memory cache holds at most 500 snapshots, keyed by supermarket, normalized
+query and delivery session (or a separate public-catalogue scope). Location-specific
+snapshots never cross customer/session boundaries. Cached values contain product
+snapshots, not browser sessions, cookies or coordinates. Restarting the app clears
+them. Empty results and failures are not cached. Identical requests check the
+cache again after entering the store queue, avoiding duplicate browser work.
+
+Set `:search_cache_enabled` to `false` to disable caching, or change
+`:search_cache_max_entries` to tune its memory bound. Store search options accept
+`:cache_ttl_ms` (default `300_000`). Explicit Search and Search again actions bypass
+the cache. Final stock and prices still require verification before purchasing.
+
+Quickmart waits for populated card fields or a settled empty listing, rather than
+accepting the initial AJAX zero-count scaffold. An empty or unreadable Quickmart
+listing gets one extra attempt. Store queues still serialize browser navigation;
+uncached requests can take longer during a backlog or slow supermarket responses.
+
+LiveView tags each request with a unique identity, cancels superseded searches,
+and discards older responses. Same-query, same-location refreshes keep existing
+results visible; a failed or empty refresh displays a notice instead of silently
+removing products. Selections are cleared for fresh price review. Location changes
+invalidate selections and results, then search the appropriate scope again.
