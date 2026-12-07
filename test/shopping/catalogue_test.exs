@@ -1,4 +1,4 @@
-defmodule DealAgent.CatalogueTest do
+defmodule DealAgent.ProductCatalogueTest do
   use DealAgent.DataCase, async: false
   alias DealAgent.Catalogue
   alias DealAgent.Shopping.{Item, Product, SearchResult}
@@ -73,38 +73,24 @@ defmodule DealAgent.CatalogueTest do
     assert :miss = Catalogue.lookup(Item.new("water"), :carrefour)
   end
 
-  test "public, branch-specific and unknown delivery scopes stay separate without storing location data" do
-    assert {:ok, _} = Catalogue.save(result(), [])
+  test "discoveries are branch-independent reference prices across sessions and locations" do
     a = [delivery_session: {self(), "session-a"}, catalogue_branch: "id:73"]
     b = [delivery_session: {self(), "session-b"}, catalogue_branch: "id:74"]
     assert {:ok, _} = Catalogue.save(result("80"), a)
-    assert {:ok, _} = Catalogue.save(result("90"), b)
-    assert {:hit, saved, false} = Catalogue.lookup(Item.new("milk"), :carrefour, a)
+    assert {:hit, saved, false} = Catalogue.lookup(Item.new("milk"), :carrefour, b)
     assert Decimal.equal?(hd(saved.products).price, "80")
-
-    assert {:hit, same_branch, false} =
-             Catalogue.lookup(
-               Item.new("milk"),
-               :carrefour,
-               Keyword.put(a, :delivery_session, {self(), "new-session"})
-             )
-
-    assert Decimal.equal?(hd(same_branch.products).price, "80")
-    assert {:hit, other_branch, false} = Catalogue.lookup(Item.new("milk"), :carrefour, b)
-    assert Decimal.equal?(hd(other_branch.products).price, "90")
-
-    assert :miss =
-             Catalogue.lookup(Item.new("milk"), :carrefour, delivery_session: {self(), "unknown"})
-
-    assert Catalogue.scope(delivery_session: {self(), "a"}) !=
-             Catalogue.scope(delivery_session: {self(), "b"})
-
+    assert saved.metadata.comparison_only
+    assert {:ok, _} = Catalogue.save(result("90"), b)
+    assert {:hit, public, false} = Catalogue.lookup(Item.new("milk"), :carrefour)
+    assert Decimal.equal?(hd(public.products).price, "90")
+    assert Catalogue.scope(a) == Catalogue.scope(b)
+    assert Enum.map(Repo.all(Catalogue.Offer), & &1.scope) == ["catalogue"]
     refute inspect(Repo.all(Catalogue.Product)) =~ "not persisted"
     refute inspect(Repo.all(Catalogue.Offer)) =~ "session-a"
   end
 
   test "stale hits return immediately while a background refresh updates the database and callback" do
-    checked = DateTime.add(DateTime.utc_now(), -600, :second)
+    checked = DateTime.add(DateTime.utc_now(), -86_500, :second)
     assert {:ok, _} = Catalogue.save(result(), checked_at: checked)
     parent = self()
 
@@ -112,6 +98,7 @@ defmodule DealAgent.CatalogueTest do
       recipient: self(),
       result: result("75"),
       block: true,
+      refresh_stale: true,
       on_refresh: fn reply -> send(parent, {:refreshed, reply}) end
     ]
 
@@ -178,7 +165,7 @@ defmodule DealAgent.CatalogueTest do
     assert Repo.aggregate(Catalogue.Search, :count) == 1
   end
 
-  test "empty and failed checks do not erase successful discoveries; very old offers require a live check" do
+  test "empty and failed checks do not erase successful discoveries; old offers remain reusable" do
     assert {:ok, _} = Catalogue.save(result(), [])
 
     assert {:ok, _} =
@@ -199,7 +186,144 @@ defmodule DealAgent.CatalogueTest do
       set: [checked_at: DateTime.add(DateTime.utc_now(), -8 * 86400, :second)]
     )
 
-    assert :miss = Catalogue.lookup(Item.new("milk"), :carrefour)
+    Repo.update_all(Catalogue.Search,
+      set: [checked_at: DateTime.add(DateTime.utc_now(), -8 * 86400, :second)]
+    )
+
+    assert {:hit, _, true} = Catalogue.lookup(Item.new("milk"), :carrefour)
+    assert :miss = Catalogue.lookup(Item.new("milk"), :carrefour, max_age_seconds: 604_800)
     assert Repo.aggregate(Catalogue.Product, :count) == 1
+  end
+
+  test "all four supermarkets retain hits without checkout or location-specific keys" do
+    for store <- [:carrefour, :quickmart, :naivas, :foodplus] do
+      snapshot = %{
+        result()
+        | supermarket: store,
+          products: Enum.map(result().products, &%{&1 | supermarket: store})
+      }
+
+      assert {:ok, _} = Catalogue.save(snapshot, delivery_session: {self(), "first-location"})
+
+      assert {:hit, saved, false} =
+               Catalogue.lookup(Item.new("milk"), store,
+                 delivery_session: {self(), "other-location"}
+               )
+
+      assert saved.metadata.comparison_only
+      assert length(saved.products) == 1
+    end
+
+    assert Repo.aggregate(Catalogue.Product, :count) == 4
+    assert Repo.aggregate(Catalogue.Offer, :count) == 4
+  end
+
+  test "same-day repeat searches never call the supermarket, even after changing location" do
+    checked = DateTime.add(DateTime.utc_now(), -3600, :second)
+
+    assert {:ok, _} =
+             Catalogue.save(result(),
+               checked_at: checked,
+               delivery_session: {self(), "old-location"}
+             )
+
+    assert {:ok, saved} =
+             Catalogue.search(Item.new("milk"), Adapter,
+               recipient: self(),
+               result: result("99"),
+               delivery_session: {self(), "new-location"}
+             )
+
+    assert saved.metadata.catalogue_source == :saved
+    refute saved.metadata.catalogue_stale
+    assert saved.metadata.comparison_only
+    refute_receive {:store_search, _, _, _}
+  end
+
+  test "additional results extend query history without dropping original products" do
+    assert {:ok, _} = Catalogue.save(result(), [])
+
+    extra = %{
+      result("75")
+      | products:
+          Enum.map(result("75").products, &%{&1 | id: "milk-2", name: "Another Milk 500ml"})
+    }
+
+    assert {:ok, _} = Catalogue.save(extra, [])
+    assert {:hit, saved, false} = Catalogue.lookup(Item.new("milk"), :carrefour)
+    assert Enum.map(saved.products, & &1.id) == ["milk-1", "milk-2"]
+  end
+
+  test "a new check retains older discoveries without causing another immediate refresh" do
+    old = DateTime.add(DateTime.utc_now(), -90_000, :second)
+    assert {:ok, _} = Catalogue.save(result(), checked_at: old)
+    extra = %{result("75") | products: Enum.map(result("75").products, &%{&1 | id: "milk-2"})}
+    assert {:ok, _} = Catalogue.save(extra, [])
+
+    assert {:ok, saved} =
+             Catalogue.search(Item.new("milk"), Adapter, recipient: self(), result: result("99"))
+
+    assert length(saved.products) == 2
+    refute saved.metadata.catalogue_stale
+    refute_receive {:store_search, _, _, _}
+  end
+
+  test "an empty refresh preserves previous hits and records the check for the daily window" do
+    assert {:ok, _} =
+             Catalogue.save(result(),
+               checked_at: DateTime.add(DateTime.utc_now(), -90_000, :second)
+             )
+
+    assert :ok = Catalogue.save(%{result() | products: []}, [])
+    assert {:hit, saved, false} = Catalogue.lookup(Item.new("milk"), :carrefour)
+    assert length(saved.products) == 1
+  end
+
+  test "migration makes existing session-only discoveries reusable without changing observed timestamps" do
+    checked = DateTime.add(DateTime.utc_now(), -3600, :second)
+    assert {:ok, _} = Catalogue.save(result(), checked_at: checked)
+    Repo.update_all(Catalogue.Offer, set: [scope: "session:legacy"])
+    Repo.update_all(Catalogue.Search, set: [scope: "session:legacy"])
+    assert :miss = Catalogue.lookup(Item.new("milk"), :carrefour)
+
+    Code.require_file(
+      Path.expand(
+        "../../priv/repo/migrations/20261207153000_share_catalogue_references.exs",
+        __DIR__
+      )
+    )
+
+    assert :ok =
+             Ecto.Migrator.up(
+               Repo,
+               20_261_207_153_001,
+               DealAgent.Repo.Migrations.ShareCatalogueReferences,
+               log: false,
+               migration_lock: false
+             )
+
+    assert {:hit, saved, false} = Catalogue.lookup(Item.new("milk"), :carrefour)
+    assert saved.metadata.comparison_only
+    assert DateTime.compare(saved.metadata.catalogue_checked_at, checked) == :eq
+    assert Enum.map(Repo.all(Catalogue.Offer), & &1.scope) == ["catalogue"]
+  end
+
+  test "live refreshes keep old discoveries visible when the new page contains different products" do
+    assert {:ok, _} = Catalogue.save(result(), [])
+    extra = %{result("75") | products: Enum.map(result("75").products, &%{&1 | id: "milk-2"})}
+
+    assert {:ok, refreshed} =
+             Catalogue.search(Item.new("milk"), Adapter, force_refresh: true, result: extra)
+
+    assert Enum.map(refreshed.products, & &1.id) == ["milk-1", "milk-2"]
+    assert refreshed.metadata.comparison_only
+
+    assert {:ok, after_empty} =
+             Catalogue.search(Item.new("milk"), Adapter,
+               force_refresh: true,
+               result: %{result() | products: []}
+             )
+
+    assert length(after_empty.products) == 2
   end
 end

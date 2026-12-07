@@ -1,5 +1,5 @@
 defmodule DealAgent.Catalogue do
-  @moduledoc "Persistent product discovery with scoped offers and stale-while-revalidate searches."
+  @moduledoc "Branch-independent product discoveries with daily stale-while-revalidate reference prices."
   import Ecto.Query
   require Logger
   alias DealAgent.Repo
@@ -9,20 +9,9 @@ defmodule DealAgent.Catalogue do
   def normalize(query),
     do: query |> String.trim() |> String.downcase() |> String.replace(~r/\s+/u, " ")
 
-  # Branch identities are supplied by verified store sessions. Never use an address
-  # or coordinates as a shared key. Unknown service areas stay session-isolated.
-  def scope(opts) do
-    case Keyword.get(opts, :delivery_session) do
-      nil ->
-        "catalogue"
-
-      {_, session} ->
-        case Keyword.get(opts, :catalogue_branch) do
-          branch when is_binary(branch) and branch != "" -> "branch:" <> digest(branch)
-          _ -> "session:" <> digest(session)
-        end
-    end
-  end
+  # Catalogue discoveries are shared reference prices per supermarket, never
+  # proof of inventory or delivery coverage at a particular branch.
+  def scope(_opts), do: "catalogue"
 
   def search(item, adapter, opts \\ []) do
     if Keyword.get(opts, :catalogue_enabled, true) do
@@ -34,8 +23,12 @@ defmodule DealAgent.Catalogue do
           {:ok, result}
 
         {:hit, result, true} ->
-          refresh_in_background(item, adapter, opts)
-          {:ok, result}
+          if Keyword.get(opts, :refresh_stale, true) do
+            refresh_in_background(item, adapter, opts)
+            {:ok, %{result | metadata: Map.put(result.metadata, :catalogue_refreshing, true)}}
+          else
+            {:ok, result}
+          end
 
         :miss ->
           key = {__MODULE__, adapter.name(), scope(opts), normalize(item.name)}
@@ -47,7 +40,7 @@ defmodule DealAgent.Catalogue do
                      do: :miss,
                      else: lookup(item, adapter.name(), opts)
                    ) do
-                {:hit, result, false} -> {:ok, result}
+                {:hit, result, _} -> {:ok, result}
                 _ -> load(item, adapter, opts)
               end
             end,
@@ -71,9 +64,6 @@ defmodule DealAgent.Catalogue do
     scope = scope(opts)
     query = normalize(item.name)
 
-    cutoff =
-      DateTime.add(DateTime.utc_now(), -Keyword.get(opts, :max_age_seconds, 604_800), :second)
-
     search =
       Repo.one(
         from s in Search,
@@ -84,8 +74,18 @@ defmodule DealAgent.Catalogue do
       from p in Product,
         join: o in Offer,
         on: o.product_id == p.id,
-        where: p.supermarket == ^store and o.scope == ^scope and o.checked_at >= ^cutoff,
+        where: p.supermarket == ^store and o.scope == ^scope,
         select: {p, o}
+
+    base =
+      case Keyword.get(opts, :max_age_seconds) do
+        seconds when is_integer(seconds) ->
+          cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
+          from [_, o] in base, where: o.checked_at >= ^cutoff
+
+        _ ->
+          base
+      end
 
     rows =
       if search do
@@ -118,9 +118,11 @@ defmodule DealAgent.Catalogue do
             do: search.checked_at,
             else: checked
 
+        last_search_check = if search, do: search.checked_at, else: checked
+
         stale =
-          DateTime.diff(DateTime.utc_now(), checked, :second) >=
-            Keyword.get(opts, :fresh_seconds, 300)
+          DateTime.diff(DateTime.utc_now(), last_search_check, :second) >=
+            Keyword.get(opts, :fresh_seconds, 86_400)
 
         products =
           Enum.map(rows, fn {p, o} ->
@@ -148,9 +150,10 @@ defmodule DealAgent.Catalogue do
            products: products,
            metadata: %{
              catalogue_source: :saved,
-             catalogue_checked_at: checked,
+             catalogue_checked_at: last_search_check,
+             catalogue_oldest_observation_at: checked,
              catalogue_stale: stale,
-             comparison_only: is_nil(Keyword.get(opts, :delivery_session)),
+             comparison_only: true,
              count: length(products)
            }
          }, stale}
@@ -161,7 +164,24 @@ defmodule DealAgent.Catalogue do
       :miss
   end
 
-  def save(%SearchResult{products: []}, _opts), do: :ok
+  def save(%SearchResult{products: []} = result, opts) do
+    database(fn ->
+      checked = Keyword.get(opts, :checked_at, DateTime.utc_now())
+      store = Atom.to_string(result.supermarket)
+      query = normalize(result.query)
+
+      Repo.update_all(
+        from(s in Search,
+          where:
+            s.supermarket == ^store and s.scope == "catalogue" and s.query == ^query and
+              s.checked_at <= ^checked
+        ),
+        set: [checked_at: checked]
+      )
+
+      :ok
+    end)
+  end
 
   def save(%SearchResult{} = result, opts) do
     database(fn -> persist(result, opts) end)
@@ -206,7 +226,7 @@ defmodule DealAgent.Catalogue do
         |> Map.new()
 
       offers =
-        Enum.map(products, fn p ->
+        for p <- products do
           %{
             product_id: ids[p.id],
             scope: scope,
@@ -214,24 +234,24 @@ defmodule DealAgent.Catalogue do
             in_stock: p.in_stock,
             checked_at: checked
           }
-        end)
+        end
 
       Repo.insert_all(Offer, offers,
         conflict_target: [:product_id, :scope],
         on_conflict: newer_offer()
       )
 
-      Repo.insert_all(
-        Search,
-        [
-          %{
-            supermarket: store,
-            scope: scope,
-            query: normalize(result.query),
-            product_ids: Enum.map(products, &ids[&1.id]),
-            checked_at: checked
-          }
-        ],
+      searches = [
+        %{
+          supermarket: store,
+          scope: scope,
+          query: normalize(result.query),
+          product_ids: Enum.map(products, &ids[&1.id]),
+          checked_at: checked
+        }
+      ]
+
+      Repo.insert_all(Search, searches,
         conflict_target: [:supermarket, :scope, :query],
         on_conflict: newer_search()
       )
@@ -247,18 +267,37 @@ defmodule DealAgent.Catalogue do
     case adapter.search(item, Keyword.put(opts, :force_refresh, true)) do
       {:ok, result} ->
         checked = DateTime.utc_now()
-        save(result, Keyword.put(opts, :checked_at, checked))
+        persisted = save(result, Keyword.put(opts, :checked_at, checked))
 
-        {:ok,
-         %{
-           result
-           | metadata:
-               Map.merge(result.metadata || %{}, %{
-                 catalogue_source: :live,
-                 catalogue_checked_at: checked,
-                 catalogue_stale: false
-               })
-         }}
+        fresh = %{
+          result
+          | metadata:
+              Map.merge(result.metadata || %{}, %{
+                catalogue_source: :live,
+                catalogue_checked_at: checked,
+                catalogue_stale: false
+              })
+        }
+
+        # A smaller new result page must not hide previously learned products.
+        # Mixed observations remain reference-only, never current branch proof.
+        case persisted do
+          status when status == :ok or elem(status, 0) == :ok ->
+            case lookup(item, adapter.name(), opts) do
+              {:hit, history, _} ->
+                current_ids = MapSet.new(result.products, & &1.id)
+
+                if Enum.any?(history.products, &(not MapSet.member?(current_ids, &1.id))),
+                  do: {:ok, history},
+                  else: {:ok, fresh}
+
+              _ ->
+                {:ok, fresh}
+            end
+
+          _ ->
+            {:ok, %{fresh | metadata: Map.put(fresh.metadata, :catalogue_save_failed, true)}}
+        end
 
       other ->
         other
@@ -340,7 +379,6 @@ defmodule DealAgent.Catalogue do
       {:error, :catalogue_unavailable}
   end
 
-  defp digest(value), do: :crypto.hash(:sha256, value) |> Base.encode16(case: :lower)
   defp unit(nil), do: nil
   defp unit("each"), do: :each
   defp unit("gram"), do: :gram
@@ -379,11 +417,14 @@ defmodule DealAgent.Catalogue do
 
   defp newer_search do
     from s in Search,
-      where: s.checked_at <= fragment("EXCLUDED.checked_at"),
       update: [
         set: [
-          product_ids: fragment("EXCLUDED.product_ids"),
-          checked_at: fragment("EXCLUDED.checked_at")
+          product_ids:
+            fragment(
+              "ARRAY(SELECT id FROM unnest(? || EXCLUDED.product_ids) WITH ORDINALITY AS u(id, n) GROUP BY id ORDER BY min(n))",
+              s.product_ids
+            ),
+          checked_at: fragment("GREATEST(?, EXCLUDED.checked_at)", s.checked_at)
         ]
       ]
   end

@@ -314,7 +314,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     assert has_element?(view, "#foodplus-total", "KES 280.00")
     assert has_element?(view, "#foodplus-total button[phx-click='review-order']:not([disabled])")
     view |> element("#foodplus-total button") |> render_click()
-    assert has_element?(view, "#order-review", "Review your foodplus order")
+    assert has_element?(view, "#order-review", "Review your Foodplus order")
     view |> element("button[phx-click='close-order']") |> render_click()
 
     view |> form(".foodplus-selection form", %{packs: "5"}) |> render_submit()
@@ -457,7 +457,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     render_async(view, 3000)
     view |> element("[phx-value-product-id='quick-milk']") |> render_click()
     view |> element("#quickmart-total button") |> render_click()
-    assert has_element?(view, "#order-review", "Review your quickmart order")
+    assert has_element?(view, "#order-review", "Review your Quickmart order")
     assert has_element?(view, "button[phx-click='sign-in-to-order']")
     refute has_element?(view, "#quickmart-cart-status")
   end

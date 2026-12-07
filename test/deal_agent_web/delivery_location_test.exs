@@ -15,7 +15,7 @@ defmodule DealAgentWeb.DeliveryLocationTest do
     render_async(view, 3000)
     render_async(view, 3000)
     assert has_element?(view, ".carrefour-product")
-    assert has_element?(view, ".comparison-only-notice", "delivery to your area is unconfirmed")
+    assert has_element?(view, ".comparison-only-notice", "Reference prices")
     view |> form("#carrefour-delivery-form", %{area: "Syokimau"}) |> render_submit()
 
     wait_until(fn ->
@@ -28,7 +28,7 @@ defmodule DealAgentWeb.DeliveryLocationTest do
     assert has_element?(view, ".carrefour-product", "Milk 500ml")
     assert has_element?(view, "#carrefour-delivery", "Syokimau")
     assert has_element?(view, ".quickmart-product")
-    assert has_element?(view, ".comparison-only-notice", "delivery to your area is unconfirmed")
+    assert has_element?(view, ".comparison-only-notice", "Reference prices")
     view |> form("form[id^='carrefour-filter-']", %{query: "milk"}) |> render_submit()
     render_async(view, 3000)
     view |> element("[phx-value-product-id='247170']") |> render_click()
@@ -176,7 +176,7 @@ defmodule DealAgentWeb.DeliveryLocationTest do
     assert has_element?(
              view,
              ".comparison-only-notice",
-             "delivery to your area is unconfirmed"
+             "Reference prices"
            )
 
     view |> element("button[id^='naivas-retry-location-']") |> render_click()

@@ -129,7 +129,7 @@ defmodule DealAgentWeb.StoreChoiceTest do
     |> render_click()
 
     chat(view, "Compare Quickmart")
-    assert has_element?(view, "#order-review", "Review your carrefour order")
+    assert has_element?(view, "#order-review", "Review your Carrefour order")
     assert has_element?(view, ".store-heading.store-quickmart")
   end
 end

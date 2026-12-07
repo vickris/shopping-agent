@@ -25,13 +25,18 @@ defmodule DealAgentWeb.LocationPickerTest do
     view |> form("#chat-form", chat: %{message: "1 litre of milk"}) |> render_submit()
     render_async(view, 3000)
     render_async(view, 3000)
-    # The mock delivery session returns a 500 ml product at the selected pin.
+    # Previously discovered candidates remain usable as reference prices at this pin.
     for _ <- 1..10 do
-      unless has_element?(view, ".carrefour-product button[phx-value-product-id='247170']"),
-        do: Process.sleep(20)
+      unless has_element?(
+               view,
+               ".carrefour-product:first-child button[phx-click='select-product']"
+             ),
+             do: Process.sleep(20)
     end
 
-    view |> element(".carrefour-product button[phx-value-product-id='247170']") |> render_click()
+    view
+    |> element(".carrefour-product:first-child button[phx-click='select-product']")
+    |> render_click()
 
     view
     |> element("button[phx-click='review-order'][phx-value-store='carrefour']")

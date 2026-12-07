@@ -454,3 +454,27 @@ worker closes after five idle minutes, on caller cancellation, or after a
 45-second timeout. This worker accepts only search text, never customer pins,
 accounts or carts. Location-confirmed searches continue through their separate
 customer sessions, and public results remain marked as comparison-only.
+
+
+### Persistent product catalogue and reference prices
+
+Every successful product discovery is stored by supermarket and product ID,
+independently of checkout, delivery location or temporary browser session. Query
+history accumulates newly discovered products rather than replacing the previous
+hits. Saved products have no default expiry: they remain available as reference
+prices when the shopper changes location. Saved availability is labelled as a
+previous observation, and saved results never establish current branch stock,
+price or delivery coverage.
+
+Repeated searches within 24 hours read PostgreSQL without a supermarket query.
+After 24 hours, saved results still render immediately and a background refresh
+runs when requested again. This is demand-driven, not a scheduled daily crawl.
+**Search again** forces an immediate store check. Failed or empty checks do not
+erase known products. An empty check records that attempt for the daily window;
+failed checks retain their original observation times.
+
+Deploy and run `bin/deal_agent eval 'DealAgent.Release.migrate()'` to consolidate
+existing session/branch catalogue discoveries into the shared reference catalogue.
+No branch re-import or product re-scrape is needed for that migration. The
+supermarket branch directory remains separate and still supports nearby-store
+shortlisting and fulfillment verification.

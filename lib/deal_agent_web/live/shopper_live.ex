@@ -1921,6 +1921,9 @@ defmodule DealAgentWeb.ShopperLive do
   defp decorate_search_result(response, item, profile, confirmed, comparison_only) do
     case response do
       {:ok, result} ->
+        comparison_only =
+          comparison_only or Map.get(result.metadata || %{}, :comparison_only, false)
+
         metadata =
           if confirmed and not comparison_only do
             Map.merge(result.metadata || %{}, %{

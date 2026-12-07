@@ -259,7 +259,7 @@
           When delivery is unconfirmed, general catalogue prices are shown for comparison. A reference catalogue does not establish delivery coverage; confirm your address and final prices at the store.
         </p>
         <p class="mt-2 text-xs text-gray-500">
-          Previously found products load from the local catalogue. Older prices refresh in the background. Search again checks the store directly. Confirm final prices and stock before ordering.
+          Previously found products load from the local catalogue. Saved products are reused across locations. Reference prices refresh in the background after 24 hours. Search again checks the store now. Confirm final prices and stock before ordering.
         </p>
         <div class="comparison-scroll">
           <table id="supermarket-results" class="comparison-table w-full text-left">
@@ -452,20 +452,29 @@
                       >
                         {if Map.get(result.metadata || %{}, :catalogue_source) == :saved,
                           do: "Saved catalogue · ",
-                          else: "Store checked · "}Last checked {catalogue_checked_at(checked)}
+                          else: "Store checked · "}Last search check {catalogue_checked_at(
+                          checked
+                        )}
                         <span :if={
-                          Map.get(result.metadata || %{}, :catalogue_stale, false) and
+                          Map.get(result.metadata || %{}, :catalogue_refreshing, false) and
                             not Map.get(result.metadata || %{}, :catalogue_refresh_failed, false)
                         }>
                           · Refreshing prices in the background
                         </span>
                       </p>
                       <p
+                        :if={Map.get(result.metadata || %{}, :catalogue_save_failed, false)}
+                        class="text-sm text-amber-800"
+                        role="status"
+                      >
+                        These results could not be saved to the catalogue. Please try Search again.
+                      </p>
+                      <p
                         :if={Map.get(result.metadata || %{}, :comparison_only, false)}
                         class="comparison-only-notice mb-3 text-xs text-amber-800"
                         role="status"
                       >
-                        General catalogue prices · delivery to your area is unconfirmed. Confirm delivery and prices with the store.
+                        Reference prices · confirm current prices, stock and delivery with the store.
                       </p>
                       <button
                         :if={
@@ -522,7 +531,13 @@
                             <span class={
                               if product.in_stock, do: "text-green-700", else: "text-gray-500"
                             }>
-                              {if product.in_stock, do: "In stock", else: "Unavailable"}
+                              {if Map.get(result.metadata || %{}, :catalogue_source) == :saved,
+                                do:
+                                  if(product.in_stock,
+                                    do: "Previously in stock",
+                                    else: "Previously unavailable"
+                                  ),
+                                else: if(product.in_stock, do: "In stock", else: "Unavailable")}
                             </span>
                           </div>
                           <button
