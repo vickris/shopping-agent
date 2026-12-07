@@ -137,3 +137,9 @@ a { color:var(--teal); }
 @media (prefers-reduced-motion: reduce) {
   .search-spinner { animation: none; }
 }
+
+.location-settings-toolbar { margin-bottom: 1rem; }
+#location-settings-container { padding: 3rem 1.5rem 1.5rem; }
+#location-settings .delivery-panel { margin: 0 0 1rem; padding: 0; border: 0; }
+#location-settings .delivery-panel #browser-location { display: block; }
+#location-settings .delivery-panel #browser-location > p { margin-top: 0.75rem; }

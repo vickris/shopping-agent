@@ -60,250 +60,18 @@
       <% end %>
     </div>
   </section>
-  <section
-    class="delivery-panel mb-6 rounded-xl border border-gray-200 bg-white p-4"
-    aria-labelledby="delivery-heading"
-  >
-    <h2 id="delivery-heading" class="text-lg font-semibold">
-      <.icon name="hero-map-pin" class="h-5 w-5" /> Shop near you
-    </h2>
-    <div id="browser-location" phx-hook="BrowserLocation" data-auto-location class="mt-3">
-      <button
-        type="button"
-        data-use-location
-        class="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
-      >
-        Refresh my location
-      </button>
-      <p class="mt-2 text-sm text-gray-600">
-        Compare catalogue prices with or without location access. Allow location access to check the service area or nearby branch for each supermarket. Your coordinates are shared with Carrefour, Quickmart, Naivas, Foodplus and their map providers in temporary store sessions.
-      </p>
-      <p
-        data-location-progress
-        role="status"
-        aria-live="polite"
-        class="mt-2 text-sm text-blue-700"
-      >
-      </p>
-    </div>
-    <p
-      :if={@location_message}
-      id="location-message"
-      role="status"
-      aria-live="polite"
-      class="mt-2 text-sm text-gray-700"
+  <div class="location-settings-toolbar">
+    <button
+      id="location-settings-button"
+      type="button"
+      phx-click={show_modal(JS.push_focus(), "location-settings")}
+      aria-haspopup="dialog"
+      aria-controls="location-settings"
+      class="service-button"
     >
-      {@location_message}
-    </p>
-    <p class="mt-2 text-sm text-gray-600">
-      We select and confirm each store’s location automatically, then keep it for product searches.
-    </p>
-    <div
-      :if={@remote_checkout_enabled}
-      id="naivas-address-setup"
-      class="mt-4 rounded-lg border border-gray-200 p-3"
-    >
-      <p class="text-sm">
-        Naivas needs your saved delivery address before adding items. Enter and confirm it here without leaving Shopping Agent.
-      </p>
-      <button
-        type="button"
-        phx-click="naivas-address"
-        class="mt-2 rounded bg-blue-600 px-3 py-2 text-sm text-white"
-      >
-        Set Naivas delivery address
-      </button>
-    </div>
-    <section class="mt-4" aria-label="Store settings">
-      <button
-        id="open-store-settings"
-        type="button"
-        phx-click="open-store-settings"
-        aria-expanded={to_string(@store_settings_open)}
-        aria-controls="store-settings-panel"
-        class="cursor-pointer text-sm text-gray-600"
-      >
-        <span aria-hidden="true">{if @store_settings_open, do: "▾", else: "▸"}</span>
-        Store status and optional location settings
-      </button>
-      <div
-        id="store-settings-panel"
-        hidden={not @store_settings_open}
-        class={[
-          "mt-4 gap-4 md:grid-cols-2 xl:grid-cols-4",
-          if(@store_settings_open, do: "grid", else: "hidden")
-        ]}
-      >
-        <div class="col-span-full flex justify-end">
-          <button
-            type="button"
-            phx-click="close-store-settings"
-            aria-label="Close store settings"
-            class="rounded border px-3 py-2 text-sm"
-          >
-            Close
-          </button>
-        </div>
-        <div
-          :for={store <- @stores}
-          id={"#{store.id}-delivery"}
-          class="rounded-lg border border-gray-200 p-3"
-        >
-          <h3 class="font-semibold">{store.label}</h3>
-          <button
-            :if={store.id == "naivas" and (@local_browser_enabled or @remote_checkout_enabled)}
-            phx-click="naivas-store"
-            class="mt-2 rounded bg-blue-700 px-3 py-2 text-sm text-white"
-          >
-            Select / change Naivas store
-          </button>
-          <form
-            :if={
-              store.id == "naivas" and @saved_naivas_stores != [] and
-                (@local_browser_enabled or @remote_checkout_enabled)
-            }
-            phx-submit="saved-naivas-store"
-            class="mt-3 space-y-2"
-          >
-            <label for="saved-naivas-store">Saved Naivas stores</label>
-            <select id="saved-naivas-store" name="branch" class="block w-full rounded border p-2">
-              <option :for={branch <- @saved_naivas_stores} value={branch}>{branch}</option>
-            </select>
-            <button
-              type="submit"
-              class="rounded border px-3 py-2 text-sm"
-              phx-disable-with="Verifying saved store…"
-            >
-              Use saved store
-            </button>
-            <p class="text-xs text-gray-600">
-              We verify this branch again before using its prices. Your most recent five stores are remembered on your account.
-            </p>
-          </form>
-          <% profile = @delivery_sessions[store.id] %>
-          <p
-            :if={profile && profile.status == "confirmed" && Map.get(profile, :pickup_branch_id)}
-            class="mt-2 text-sm text-green-800"
-          >
-            Supermarket pickup location saved for nearby rider search.
-          </p>
-          <p
-            :if={profile && profile.status == "confirmed" && !Map.get(profile, :pickup_branch_id)}
-            class="mt-2 text-sm text-amber-800"
-          >
-            Store selected, but its pickup coordinates are not available yet. Rider search cannot start until the supermarket location is verified.
-          </p>
-          <%= if profile do %>
-            <p class="mt-1 text-sm font-medium">
-              {profile.area} · {cond do
-                profile.status == "opening" and Map.get(profile, :source) == :browser_location ->
-                  "Finding nearby store"
-
-                profile.status != "confirmed" ->
-                  if(Map.get(profile, :source) == :browser_location,
-                    do: "Delivery unconfirmed",
-                    else: "Confirmation needed"
-                  )
-
-                Map.get(profile, :confirmation) == "user_override" ->
-                  "Area supplied · delivery unverified"
-
-                true ->
-                  "Location confirmed"
-              end}
-            </p>
-            <p role="status" aria-live="polite" class="mt-1 text-xs text-gray-600">
-              {profile.message}
-            </p>
-            <p :if={profile.label} class="mt-1 text-xs text-gray-500">
-              Store location: {profile.label}
-            </p>
-            <p :if={Map.get(profile, :branch)} class="mt-1 text-xs text-gray-500">
-              Branch: {profile.branch}
-            </p>
-            <button
-              :if={
-                Map.get(profile, :source) != :browser_location and
-                  profile.status in ["awaiting_input", "confirming"]
-              }
-              phx-click="delivery-window"
-              phx-value-action="confirm"
-              phx-value-store={store.id}
-              disabled={profile.status == "confirming"}
-              phx-disable-with="Checking location…"
-              class="mt-2 rounded bg-blue-600 px-3 py-2 text-sm text-white"
-            >
-              {cond do
-                profile.status == "confirming" -> "Checking location…"
-                true -> "I confirmed delivery in the store"
-              end}
-            </button>
-            <button
-              :if={
-                Map.get(profile, :source) == :browser_location and
-                  profile.status == "unavailable"
-              }
-              phx-click="delivery-window"
-              phx-value-action="locate"
-              phx-value-store={store.id}
-              class="mt-2 rounded bg-blue-600 px-3 py-2 text-sm text-white"
-            >
-              Retry automatically
-            </button>
-            <button
-              :if={@local_browser_enabled or @remote_checkout_enabled}
-              phx-click="delivery-window"
-              phx-value-action="open"
-              phx-value-store={store.id}
-              class="mt-2 text-sm text-blue-700 underline"
-            >
-              Open delivery address setup
-            </button>
-            <button
-              phx-click="delivery-window"
-              phx-value-action="close"
-              phx-value-store={store.id}
-              class="ml-2 mt-2 text-sm text-gray-600 underline"
-            >
-              Close / change location
-            </button>
-          <% else %>
-            <p class="mt-1 text-sm text-gray-500">Delivery not confirmed</p>
-            <p :if={!@local_browser_enabled} class="mt-2 text-xs text-gray-500">
-              Catalogue prices remain available for comparison. Allow location access to check nearby delivery.
-            </p>
-            <form
-              :if={@local_browser_enabled}
-              id={"#{store.id}-delivery-form"}
-              phx-submit="setup-delivery"
-              class="mt-2"
-            >
-              <input type="hidden" name="store" value={store.id} />
-              <label for={"#{store.id}-delivery-area"} class="sr-only">
-                Delivery area for {store.label}
-              </label>
-              <input
-                id={"#{store.id}-delivery-area"}
-                name="area"
-                type="text"
-                placeholder="Area, e.g. Syokimau"
-                maxlength="200"
-                required
-                class="w-full rounded border-gray-300 text-sm"
-              />
-              <button
-                type="submit"
-                phx-disable-with="Opening…"
-                class="mt-2 rounded border border-blue-200 px-3 py-2 text-sm text-blue-700"
-              >
-                Set delivery location
-              </button>
-            </form>
-          <% end %>
-        </div>
-      </div>
-    </section>
-  </section>
+      <.icon name="hero-map-pin" class="h-5 w-5" /> Location settings
+    </button>
+  </div>
   <div class="shopping-workbench">
     <section class="assistant-panel" aria-labelledby="assistant-heading">
       <div class="border-b p-4">
@@ -794,6 +562,263 @@
       </section>
     </div>
   </div>
+  <.modal id="location-settings">
+    <p id="location-settings-description" class="sr-only">
+      Manage your location and supermarket delivery settings.
+    </p>
+    <section class="delivery-panel" aria-labelledby="delivery-heading">
+      <h2 id="delivery-heading" class="text-lg font-semibold">
+        <span id="location-settings-title">Location settings</span>
+      </h2>
+      <div id="browser-location" phx-hook="BrowserLocation" data-auto-location class="mt-3">
+        <button
+          type="button"
+          data-use-location
+          class="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
+        >
+          Refresh my location
+        </button>
+        <p class="mt-2 text-sm text-gray-600">
+          Compare catalogue prices with or without location access. Allow location access to check the service area or nearby branch for each supermarket. Your coordinates are shared with Carrefour, Quickmart, Naivas, Foodplus and their map providers in temporary store sessions.
+        </p>
+        <p
+          data-location-progress
+          role="status"
+          aria-live="polite"
+          class="mt-2 text-sm text-blue-700"
+        >
+        </p>
+      </div>
+      <p
+        :if={@location_message}
+        id="location-message"
+        role="status"
+        aria-live="polite"
+        class="mt-2 text-sm text-gray-700"
+      >
+        {@location_message}
+      </p>
+      <p class="mt-2 text-sm text-gray-600">
+        We select and confirm each store’s location automatically, then keep it for product searches.
+      </p>
+      <div
+        :if={@remote_checkout_enabled}
+        id="naivas-address-setup"
+        class="mt-4 rounded-lg border border-gray-200 p-3"
+      >
+        <p class="text-sm">
+          Naivas needs your saved delivery address before adding items. Enter and confirm it here without leaving Shopping Agent.
+        </p>
+        <button
+          type="button"
+          phx-click="naivas-address"
+          class="mt-2 rounded bg-blue-600 px-3 py-2 text-sm text-white"
+        >
+          Set Naivas delivery address
+        </button>
+      </div>
+      <section class="mt-4" aria-label="Store settings">
+        <button
+          id="open-store-settings"
+          type="button"
+          phx-click="open-store-settings"
+          aria-expanded={to_string(@store_settings_open)}
+          aria-controls="store-settings-panel"
+          class="cursor-pointer text-sm text-gray-600"
+        >
+          <span aria-hidden="true">{if @store_settings_open, do: "▾", else: "▸"}</span>
+          Store status and optional location settings
+        </button>
+        <div
+          id="store-settings-panel"
+          hidden={not @store_settings_open}
+          class={[
+            "mt-4 gap-4 md:grid-cols-2 xl:grid-cols-4",
+            if(@store_settings_open, do: "grid", else: "hidden")
+          ]}
+        >
+          <div class="col-span-full flex justify-end">
+            <button
+              type="button"
+              phx-click="close-store-settings"
+              aria-label="Close store settings"
+              class="rounded border px-3 py-2 text-sm"
+            >
+              Close
+            </button>
+          </div>
+          <div
+            :for={store <- @stores}
+            id={"#{store.id}-delivery"}
+            class="rounded-lg border border-gray-200 p-3"
+          >
+            <h3 class="font-semibold">{store.label}</h3>
+            <button
+              :if={store.id == "naivas" and (@local_browser_enabled or @remote_checkout_enabled)}
+              phx-click="naivas-store"
+              class="mt-2 rounded bg-blue-700 px-3 py-2 text-sm text-white"
+            >
+              Select / change Naivas store
+            </button>
+            <form
+              :if={
+                store.id == "naivas" and @saved_naivas_stores != [] and
+                  (@local_browser_enabled or @remote_checkout_enabled)
+              }
+              phx-submit="saved-naivas-store"
+              class="mt-3 space-y-2"
+            >
+              <label for="saved-naivas-store">Saved Naivas stores</label>
+              <select
+                id="saved-naivas-store"
+                name="branch"
+                class="block w-full rounded border p-2"
+              >
+                <option :for={branch <- @saved_naivas_stores} value={branch}>{branch}</option>
+              </select>
+              <button
+                type="submit"
+                class="rounded border px-3 py-2 text-sm"
+                phx-disable-with="Verifying saved store…"
+              >
+                Use saved store
+              </button>
+              <p class="text-xs text-gray-600">
+                We verify this branch again before using its prices. Your most recent five stores are remembered on your account.
+              </p>
+            </form>
+            <% profile = @delivery_sessions[store.id] %>
+            <p
+              :if={
+                profile && profile.status == "confirmed" && Map.get(profile, :pickup_branch_id)
+              }
+              class="mt-2 text-sm text-green-800"
+            >
+              Supermarket pickup location saved for nearby rider search.
+            </p>
+            <p
+              :if={
+                profile && profile.status == "confirmed" && !Map.get(profile, :pickup_branch_id)
+              }
+              class="mt-2 text-sm text-amber-800"
+            >
+              Store selected, but its pickup coordinates are not available yet. Rider search cannot start until the supermarket location is verified.
+            </p>
+            <%= if profile do %>
+              <p class="mt-1 text-sm font-medium">
+                {profile.area} · {cond do
+                  profile.status == "opening" and Map.get(profile, :source) == :browser_location ->
+                    "Finding nearby store"
+
+                  profile.status != "confirmed" ->
+                    if(Map.get(profile, :source) == :browser_location,
+                      do: "Delivery unconfirmed",
+                      else: "Confirmation needed"
+                    )
+
+                  Map.get(profile, :confirmation) == "user_override" ->
+                    "Area supplied · delivery unverified"
+
+                  true ->
+                    "Location confirmed"
+                end}
+              </p>
+              <p role="status" aria-live="polite" class="mt-1 text-xs text-gray-600">
+                {profile.message}
+              </p>
+              <p :if={profile.label} class="mt-1 text-xs text-gray-500">
+                Store location: {profile.label}
+              </p>
+              <p :if={Map.get(profile, :branch)} class="mt-1 text-xs text-gray-500">
+                Branch: {profile.branch}
+              </p>
+              <button
+                :if={
+                  Map.get(profile, :source) != :browser_location and
+                    profile.status in ["awaiting_input", "confirming"]
+                }
+                phx-click="delivery-window"
+                phx-value-action="confirm"
+                phx-value-store={store.id}
+                disabled={profile.status == "confirming"}
+                phx-disable-with="Checking location…"
+                class="mt-2 rounded bg-blue-600 px-3 py-2 text-sm text-white"
+              >
+                {cond do
+                  profile.status == "confirming" -> "Checking location…"
+                  true -> "I confirmed delivery in the store"
+                end}
+              </button>
+              <button
+                :if={
+                  Map.get(profile, :source) == :browser_location and
+                    profile.status == "unavailable"
+                }
+                phx-click="delivery-window"
+                phx-value-action="locate"
+                phx-value-store={store.id}
+                class="mt-2 rounded bg-blue-600 px-3 py-2 text-sm text-white"
+              >
+                Retry automatically
+              </button>
+              <button
+                :if={@local_browser_enabled or @remote_checkout_enabled}
+                phx-click="delivery-window"
+                phx-value-action="open"
+                phx-value-store={store.id}
+                class="mt-2 text-sm text-blue-700 underline"
+              >
+                Open delivery address setup
+              </button>
+              <button
+                phx-click="delivery-window"
+                phx-value-action="close"
+                phx-value-store={store.id}
+                class="ml-2 mt-2 text-sm text-gray-600 underline"
+              >
+                Close / change location
+              </button>
+            <% else %>
+              <p class="mt-1 text-sm text-gray-500">Delivery not confirmed</p>
+              <p :if={!@local_browser_enabled} class="mt-2 text-xs text-gray-500">
+                Catalogue prices remain available for comparison. Allow location access to check nearby delivery.
+              </p>
+              <form
+                :if={@local_browser_enabled}
+                id={"#{store.id}-delivery-form"}
+                phx-submit="setup-delivery"
+                class="mt-2"
+              >
+                <input type="hidden" name="store" value={store.id} />
+                <label for={"#{store.id}-delivery-area"} class="sr-only">
+                  Delivery area for {store.label}
+                </label>
+                <input
+                  id={"#{store.id}-delivery-area"}
+                  name="area"
+                  type="text"
+                  placeholder="Area, e.g. Syokimau"
+                  maxlength="200"
+                  required
+                  class="w-full rounded border-gray-300 text-sm"
+                />
+                <button
+                  type="submit"
+                  phx-disable-with="Opening…"
+                  class="mt-2 rounded border border-blue-200 px-3 py-2 text-sm text-blue-700"
+                >
+                  Set delivery location
+                </button>
+              </form>
+            <% end %>
+          </div>
+        </div>
+      </section>
+    </section>
+    <button type="button" phx-click={hide_modal("location-settings")} class="service-button">
+      Done
+    </button>
+  </.modal>
 </div>
 
 <section
