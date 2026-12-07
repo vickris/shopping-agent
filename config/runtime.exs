@@ -26,6 +26,7 @@ config :deal_agent,
 
 # Swap geocoding/tile providers through configuration as usage grows.
 config :deal_agent,
+  geoapify_api_key: System.get_env("GEOAPIFY_API_KEY"),
   location_geocoder_url:
     System.get_env("LOCATION_GEOCODER_URL", "https://nominatim.openstreetmap.org/search"),
   location_geocoder_user_agent:

@@ -13,14 +13,55 @@ export const LocationPicker = {
     this.confirm = this.el.querySelector("[data-confirm-location]")
     this.searchButton = this.el.querySelector("[data-search-button]")
     this.results = this.el.querySelector("[data-search-results]")
+    this.query = this.el.querySelector("[data-location-query]")
+    this.sequence = 0
+    this.activeOption = -1
+    this.dismissSuggestions = () => {
+      clearTimeout(this.suggestionTimer)
+      this.sequence++
+      this.results.hidden = true
+      this.query.setAttribute("aria-expanded", "false")
+      this.query.removeAttribute("aria-activedescendant")
+      this.activeOption = -1
+    }
+    this.typing = () => {
+      this.dismissSuggestions()
+      this.submittedQuery = null
+      this.intent++
+      this.gpsPending = false
+      this.el.querySelector("[data-use-location]").disabled = !!this.saving
+      const query = this.query.value.trim(), request_id = this.sequence
+      if (this.saving || this.el.dataset.autocomplete !== "true" || query.length < 3) return
+      this.suggestionTimer = setTimeout(() => {
+        this.status.textContent = "Finding suggestions…"
+        this.pushEvent("suggest-location", {location_query: query, request_id})
+      }, 450)
+    }
+    this.keys = event => {
+      const options = [...this.results.children]
+      if (event.key === "Escape" && !this.results.hidden) { event.preventDefault(); event.stopPropagation(); this.dismissSuggestions(); return }
+      if (this.results.hidden || options.length === 0) return
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault()
+        this.activeOption = this.activeOption < 0 ? (event.key === "ArrowDown" ? 0 : options.length - 1) : (this.activeOption + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length
+        options.forEach((option, index) => option.setAttribute("aria-selected", String(index === this.activeOption)))
+        this.query.setAttribute("aria-activedescendant", options[this.activeOption].id)
+        options[this.activeOption].scrollIntoView?.({block: "nearest"})
+      } else if (event.key === "Enter" && this.activeOption >= 0) {
+        event.preventDefault()
+        options[this.activeOption].click()
+      }
+    }
+    this.blur = event => { if (!this.results.contains(event.relatedTarget)) this.dismissSuggestions() }
     this.open = () => this.openMap()
     this.search = event => {
       event.preventDefault()
       if (this.saving) return
       const query = this.el.querySelector("[data-location-query]").value.trim()
       if (query.length < 3) { this.status.textContent = "Enter an area or landmark with at least three characters."; return }
+      this.dismissSuggestions()
+      this.submittedQuery = query
       this.searchButton.disabled = true
-      this.results.hidden = true
       this.status.textContent = "Searching places…"
       this.pushEvent("search-location", {location_query: query})
     }
@@ -80,7 +121,15 @@ export const LocationPicker = {
     this.el.querySelector("[data-use-location]").addEventListener("click", this.gps)
     this.el.querySelector("[data-use-map-centre]").addEventListener("click", this.centre)
     this.confirm.addEventListener("click", this.submit)
-    this.handleEvent("location-picker:results", reply => this.showResults(reply))
+    this.query.addEventListener("input", this.typing)
+    this.query.addEventListener("keydown", this.keys)
+    this.query.addEventListener("blur", this.blur)
+    this.handleEvent("location-picker:results", reply => {
+      if (this.submittedQuery && this.query.value.trim() === this.submittedQuery) this.showResults(reply)
+    })
+    this.handleEvent("location-picker:suggestions", reply => {
+      if (reply.request_id === this.sequence) this.showResults(reply)
+    })
     this.handleEvent("location-picker:state", ({location}) => {
       this.confirmed = location
       if (this.map && this.intent === this.openIntent) { this.restore(); this.openIntent = this.intent }
@@ -108,6 +157,8 @@ export const LocationPicker = {
     this.openIntent = this.intent
   },
   restore() {
+    this.dismissSuggestions()
+    this.submittedQuery = null
     this.intent++
     this.gpsPending = false
     this.nearbyLabel = this.confirmed?.label ? `Near ${this.confirmed.label}`.slice(0, 200) : null
@@ -130,6 +181,8 @@ export const LocationPicker = {
     if (!validPoint(p) || this.saving) return
     this.intent++
     this.gpsPending = false
+    this.dismissSuggestions()
+    this.submittedQuery = null
     this.draft = p
     this.label = label.slice(0, 200)
     this.el.querySelector("[data-selected-address]").textContent = this.label
@@ -138,6 +191,7 @@ export const LocationPicker = {
   },
   setSaving(saving) {
     this.saving = saving
+    this.query.disabled = saving
     this.confirm.disabled = saving || !validPoint(this.draft)
     this.searchButton.disabled = saving
     this.el.querySelector("[data-use-location]").disabled = saving
@@ -149,12 +203,20 @@ export const LocationPicker = {
     if (this.saving) return
     this.searchButton.disabled = false
     this.results.replaceChildren()
+    this.query.setAttribute("aria-expanded", "false")
     if (error) { this.status.textContent = error; this.results.hidden = true; return }
     this.results.hidden = places.length === 0
     this.status.textContent = places.length ? "Choose a place, then adjust the map pin if needed." : "No matching places. Try another landmark or choose a pin on the map."
-    for (const place of places) {
+    this.query.setAttribute("aria-expanded", String(places.length > 0 && !error))
+    this.query.removeAttribute("aria-activedescendant")
+    this.activeOption = -1
+    for (const [index, place] of places.entries()) {
       const button = document.createElement("button")
       button.type = "button"
+      button.tabIndex = -1
+      button.id = `location-option-${index}`
+      button.setAttribute("role", "option")
+      button.setAttribute("aria-selected", "false")
       button.textContent = place.label
       button.addEventListener("click", () => {
         if (this.saving) return
@@ -162,6 +224,7 @@ export const LocationPicker = {
         if (!validPoint(p)) return
         this.nearbyLabel = `Near ${place.label}`.slice(0, 200)
         this.map?.setView([p.latitude, p.longitude], 16, {animate: false})
+        this.query.value = place.label
         this.choose(p, place.label)
         this.results.hidden = true
         this.confirm.focus()
@@ -171,6 +234,10 @@ export const LocationPicker = {
   },
   destroyed() {
     this.dead = true
+    this.dismissSuggestions()
+    this.query.removeEventListener("input", this.typing)
+    this.query.removeEventListener("keydown", this.keys)
+    this.query.removeEventListener("blur", this.blur)
     this.resize?.disconnect()
     this.map?.remove()
     this.map = null

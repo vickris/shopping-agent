@@ -93,6 +93,7 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:delivery_sessions, %{})
      |> assign(:location_message, nil)
      |> assign(:selected_location, nil)
+     |> assign(:location_autocomplete, DealAgent.Delivery.Geocoder.autocomplete_enabled?())
      |> assign(
        :location_tile_url,
        Application.get_env(
@@ -339,6 +340,24 @@ defmodule DealAgentWeb.ShopperLive do
        push_event(socket, "location-picker:results", %{
          error: "Enter at least three characters to search for a place."
        })}
+    end
+  end
+
+  def handle_event("suggest-location", %{"location_query" => query, "request_id" => id}, socket)
+      when is_binary(query) and is_integer(id) do
+    now = System.monotonic_time(:millisecond)
+    previous = Map.get(socket.assigns, :last_location_suggestion, now - 400)
+
+    if String.length(String.trim(query)) in 3..200 and now - previous >= 300 do
+      {:noreply,
+       socket
+       |> assign(:last_location_suggestion, now)
+       |> cancel_async(:location_suggestions)
+       |> start_async(:location_suggestions, fn ->
+         {id, DealAgent.Delivery.Geocoder.suggest(query)}
+       end)}
+    else
+      {:noreply, push_event(socket, "location-picker:suggestions", %{request_id: id, places: []})}
     end
   end
 
@@ -1044,6 +1063,21 @@ defmodule DealAgentWeb.ShopperLive do
       ) do
     {:noreply, apply_shopping_intent(socket, intent)}
   end
+
+  def handle_async(:location_suggestions, {:ok, {id, result}}, socket) do
+    reply =
+      case result do
+        {:ok, places} ->
+          %{request_id: id, places: places}
+
+        _ ->
+          %{request_id: id, error: "Suggestions are unavailable. Try Search or choose a map pin."}
+      end
+
+    {:noreply, push_event(socket, "location-picker:suggestions", reply)}
+  end
+
+  def handle_async(:location_suggestions, _, socket), do: {:noreply, socket}
 
   def handle_async(:location_search, {:ok, {:ok, places}}, socket),
     do: {:noreply, push_event(socket, "location-picker:results", %{places: places})}

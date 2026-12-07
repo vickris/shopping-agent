@@ -641,6 +641,7 @@
         phx-hook="LocationPicker"
         phx-update="ignore"
         data-tile-url={@location_tile_url}
+        data-autocomplete={to_string(@location_autocomplete)}
       >
         <form data-location-search class="location-search-form">
           <label for="location-query">Search an area or public landmark</label>
@@ -648,6 +649,11 @@
             <input
               id="location-query"
               data-location-query
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="location-search-results"
+              aria-describedby="location-search-help"
               name="location_query"
               type="search"
               placeholder="e.g. Syokimau or Gateway Mall"
@@ -659,12 +665,26 @@
           </div>
         </form>
         <div
+          id="location-search-results"
+          role="listbox"
           data-search-results
           class="location-search-results"
           aria-label="Matching places"
           hidden
         >
         </div>
+        <p id="location-search-help" class="location-picker-status">
+          {if @location_autocomplete,
+            do: "Type at least three characters for suggestions.",
+            else: "Press Search to find matching places."}
+        </p>
+        <p :if={@location_autocomplete} class="location-sharing-note">
+          Location suggestions by <a
+            href="https://www.geoapify.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >Geoapify</a>.
+        </p>
         <button type="button" data-use-location class="location-current-button">
           <.icon name="hero-map-pin" class="h-4 w-4" /> Use my current location
         </button>
@@ -697,7 +717,7 @@
         </button>
       </div>
       <p class="location-sharing-note">
-        Your confirmed pin is used to find supermarket service areas and as the delivery destination for your order. Map tiles and submitted place searches are provided by OpenStreetMap. Your confirmed pin is shared with the supermarkets and their map providers. Add private delivery instructions when reviewing your order.
+        Your confirmed pin is used to find supermarket service areas and as the delivery destination for your order. Map tiles use OpenStreetMap. When suggestions are enabled, your typed location search is sent to Geoapify; otherwise only submitted searches go to OpenStreetMap. Your confirmed pin is shared with the supermarkets and their map providers. Add private delivery instructions when reviewing your order.
       </p>
       <p :if={@selected_location} id="selected-delivery-location" class="text-sm font-semibold">
         Shopping near: {@selected_location.label}

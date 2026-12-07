@@ -9,7 +9,7 @@ const chosen = {latitude: -1.36, longitude: 36.92, accuracy: 0}
 function setup() {
   const nodes = new Map(), events = new Map(), sent = [], dispatched = []
   let closed = 0
-  const makeNode = () => ({listeners: new Map(), children: [], value: '', textContent: '', disabled: false,
+  const makeNode = () => ({attributes: new Map(), setAttribute(k,v) {this.attributes.set(k,v)}, removeAttribute(k) {this.attributes.delete(k)}, contains() {return false}, click() {this.listeners.get('click')?.()}, listeners: new Map(), children: [], value: '', textContent: '', disabled: false,
     addEventListener(name, fn) { this.listeners.set(name, fn) },
     removeEventListener(name) { this.listeners.delete(name) },
     replaceChildren() { this.children = [] }, appendChild(child) { this.children.push(child) }, focus() {},
@@ -17,7 +17,7 @@ function setup() {
   const node = selector => { if (!nodes.has(selector)) nodes.set(selector, makeNode()); return nodes.get(selector) }
   globalThis.document = {createElement: makeNode, querySelector: () => ({click: () => closed++})}
   globalThis.window = {dispatchEvent: event => dispatched.push(event.type)}
-  const hook = {...LocationPicker, el: {querySelector: node, addEventListener() {}, removeEventListener() {}},
+  const hook = {...LocationPicker, el: {dataset: {autocomplete: "false"}, querySelector: node, addEventListener() {}, removeEventListener() {}},
     handleEvent: (name, fn) => events.set(name, fn),
     pushEvent: (name, payload, callback) => sent.push({name, payload, callback})}
   hook.mounted()
@@ -70,4 +70,38 @@ test('invalid coordinates are rejected by the client', () => {
   assert.equal(validPoint({...chosen, latitude: NaN}), false)
   assert.equal(validPoint({...chosen, latitude: 91}), false)
   assert.equal(validPoint({...chosen, accuracy: -1}), false)
+})
+
+
+test('autocomplete debounces typing, rejects stale replies and supports keyboard selection', async () => {
+  const {hook, node, sent, events} = setup()
+  hook.el.dataset.autocomplete = "true"
+  hook.query.value = 'Syo'
+  hook.typing()
+  hook.query.value = 'Syokimau'
+  hook.typing()
+  await new Promise(resolve => setTimeout(resolve, 500))
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].name, 'suggest-location')
+  const id = sent[0].payload.request_id
+  events.get('location-picker:suggestions')({request_id: id - 1, places: [{...chosen, label:'Stale'}]})
+  assert.equal(node('[data-search-results]').children.length, 0)
+  events.get('location-picker:suggestions')({request_id:id, places:[{...chosen, label:'Syokimau'}]})
+  assert.equal(hook.query.attributes.get('aria-expanded'), 'true')
+  hook.keys({key:'ArrowDown', preventDefault() {}})
+  assert.equal(hook.query.attributes.get('aria-activedescendant'), 'location-option-0')
+  hook.keys({key:'Enter', preventDefault() {}})
+  assert.equal(hook.label, 'Syokimau')
+  assert.equal(sent.length, 1)
+  assert.equal(hook.query.attributes.get('aria-expanded'), 'false')
+  hook.destroyed()
+})
+
+test('submitted-only mode never sends autocomplete requests', async () => {
+  const {hook, sent} = setup()
+  hook.query.value = 'Syokimau'
+  hook.typing()
+  await new Promise(resolve => setTimeout(resolve, 500))
+  assert.equal(sent.length, 0)
+  hook.destroyed()
 })

@@ -1,16 +1,34 @@
 defmodule DealAgent.Delivery.Geocoder do
-  @moduledoc "Submitted public-place search with application-wide pacing and bounded caching."
+  @moduledoc "Provider-aware place search and autocomplete with pacing and bounded caching."
   use GenServer
   alias DealAgent.Delivery.Coordinates
 
   def start_link(_), do: GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
 
-  def search(query) when is_binary(query) do
+  def autocomplete_enabled?, do: is_binary(api_key()) and String.trim(api_key()) != ""
+  defp api_key, do: Application.get_env(:deal_agent, :geoapify_api_key)
+
+  def search(query) do
+    if autocomplete_enabled?() do
+      case lookup(query, :geoapify) do
+        {:ok, _} = result -> result
+        _ -> lookup(query, :submitted)
+      end
+    else
+      lookup(query, :submitted)
+    end
+  end
+
+  def suggest(query) do
+    if autocomplete_enabled?(), do: lookup(query, :geoapify), else: {:error, :not_configured}
+  end
+
+  defp lookup(query, provider) when is_binary(query) do
     query = String.trim(query)
 
     if String.length(query) in 3..200 do
       ensure_started()
-      GenServer.call(__MODULE__, {:search, query}, 15_000)
+      GenServer.call(__MODULE__, {:search, query, provider}, 15_000)
     else
       {:error, :invalid_query}
     end
@@ -18,7 +36,7 @@ defmodule DealAgent.Delivery.Geocoder do
     :exit, _ -> {:error, :search_unavailable}
   end
 
-  def search(_), do: {:error, :invalid_query}
+  defp lookup(_, _), do: {:error, :invalid_query}
 
   defp ensure_started do
     if Process.whereis(__MODULE__) == nil do
@@ -38,8 +56,8 @@ defmodule DealAgent.Delivery.Geocoder do
        }}
 
   @impl true
-  def handle_call({:search, query}, from, state) do
-    key = String.downcase(query)
+  def handle_call({:search, query, provider}, from, state) do
+    key = {provider, String.downcase(query)}
     now = System.monotonic_time(:millisecond)
 
     case state.cache[key] do
@@ -76,7 +94,7 @@ defmodule DealAgent.Delivery.Geocoder do
                 {{:ok, result}, state.cache}
 
               _ ->
-                result = fetch(query)
+                result = fetch(query, elem(key, 0))
 
                 cache =
                   case result do
@@ -134,7 +152,7 @@ defmodule DealAgent.Delivery.Geocoder do
       |> Enum.take(100)
       |> Map.new()
 
-  defp fetch(query) do
+  defp fetch(query, :submitted) do
     options = [
       url:
         Application.get_env(
@@ -164,6 +182,36 @@ defmodule DealAgent.Delivery.Geocoder do
          ) do
       {:ok, %{status: 200, body: rows}} when is_list(rows) ->
         {:ok, Enum.flat_map(Enum.take(rows, 5), &place/1)}
+
+      _ ->
+        {:error, :search_unavailable}
+    end
+  rescue
+    _ -> {:error, :search_unavailable}
+  end
+
+  defp fetch(query, :geoapify) do
+    options = [
+      url: "https://api.geoapify.com/v1/geocode/autocomplete",
+      params: [text: query, apiKey: api_key(), format: "json", filter: "countrycode:ke", limit: 5],
+      receive_timeout: 4000,
+      connect_options: [timeout: 2000],
+      retry: false
+    ]
+
+    case Req.get(
+           Keyword.merge(
+             options,
+             Application.get_env(:deal_agent, :location_geocoder_request_options, [])
+           )
+         ) do
+      {:ok, %{status: 200, body: %{"results" => rows}}} when is_list(rows) ->
+        {:ok,
+         rows
+         |> Enum.take(5)
+         |> Enum.flat_map(fn row ->
+           place(%{"display_name" => row["formatted"], "lat" => row["lat"], "lon" => row["lon"]})
+         end)}
 
       _ ->
         {:error, :search_unavailable}

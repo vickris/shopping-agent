@@ -369,7 +369,7 @@ runtime variables:
 
 The server caches successful searches for 24 hours (empty results for five
 minutes), bounds the cache to 100 entries, and spaces requests by at least 1.1
-seconds across users on one application node. There is no autocomplete. For
+seconds across users on one application node. The public Nominatim fallback has no autocomplete. For
 multiple application nodes or greater traffic, use a self-hosted or hosted
 geocoder with appropriate capacity: the public Nominatim limit applies to the
 whole application, not independently to each node. Follow the providers'
@@ -396,3 +396,28 @@ locations with `mix branches.sync_carrefour` and `mix branches.sync_naivas`.
 Quickmart and Foodplus entries are learned when confirmed sessions expose actual
 physical branch coordinates; a complete branch directory is not assumed. No
 external directory refresh is required on the initial shortlisting path.
+
+
+### Location autocomplete with Geoapify
+
+Leaflet remains the map. Configure `GEOAPIFY_API_KEY` on the Phoenix server to
+enable Geoapify address suggestions while typing. Create a project at
+https://myprojects.geoapify.com/, copy its API key into your local environment
+or deployment secret store, then restart the app. Do not put this key in browser
+JavaScript, commit it, or paste it into chat. For example, after setting the
+variable in your shell, run `mix phx.server` from that same shell. Server-side
+keys should use provider restrictions appropriate to your server (such as its
+outbound IP), rather than browser-only referrer restrictions.
+
+Suggestions start at three characters after a 450 ms pause. They are filtered
+to Kenya, cached separately from submitted Nominatim results, and paced across
+the application node. Users can navigate the dropdown with Up/Down, select with
+Enter, or dismiss with Escape. Selection moves the draft pin; **Use this location**
+still explicitly confirms it. Old responses cannot replace newer suggestions.
+
+Without a key, the picker retains submitted searches. Autocomplete failures
+never query public Nominatim automatically. An explicit **Search** may fall back
+to the submitted-search provider if Geoapify fails. Map/GPS selection remains
+available. Typed location queries go to Geoapify when enabled; the key stays on
+the server, and the picker displays provider attribution. Check your Geoapify
+plan's current credit and rate limits before enabling it for production traffic.

@@ -3,6 +3,8 @@ defmodule DealAgent.Delivery.GeocoderTest do
   alias DealAgent.Delivery.Geocoder
 
   setup do
+    key = Application.get_env(:deal_agent, :geoapify_api_key)
+    Application.delete_env(:deal_agent, :geoapify_api_key)
     old = Application.get_env(:deal_agent, :location_geocoder_request_options)
 
     :sys.replace_state(Geocoder, fn _ ->
@@ -15,6 +17,7 @@ defmodule DealAgent.Delivery.GeocoderTest do
     end)
 
     on_exit(fn ->
+      Application.put_env(:deal_agent, :geoapify_api_key, key)
       Application.put_env(:deal_agent, :location_geocoder_request_options, old || [])
     end)
 
@@ -73,5 +76,56 @@ defmodule DealAgent.Delivery.GeocoderTest do
     )
 
     assert {:error, :search_unavailable} = Geocoder.search("Nairobi")
+  end
+
+  test "autocomplete uses Geoapify only, filters to Kenya and caches suggestions" do
+    assert {:error, :not_configured} = Geocoder.suggest("Syokimau")
+    Application.put_env(:deal_agent, :geoapify_api_key, "test-only-key")
+    parent = self()
+
+    Application.put_env(:deal_agent, :location_geocoder_request_options,
+      plug: fn conn ->
+        conn = Plug.Conn.fetch_query_params(conn)
+        assert conn.host == "api.geoapify.com"
+        assert conn.params["apiKey"] == "test-only-key"
+        assert conn.params["filter"] == "countrycode:ke"
+        assert conn.params["text"] == "Syokimau"
+        send(parent, :geoapify_request)
+
+        Req.Test.json(conn, %{
+          "results" => [
+            %{"formatted" => "Syokimau, Kenya", "lat" => -1.36, "lon" => 36.92},
+            %{"formatted" => "Bad", "lat" => 999, "lon" => 36.92}
+          ]
+        })
+      end
+    )
+
+    assert {:ok, [%{label: "Syokimau, Kenya"}]} = Geocoder.suggest("Syokimau")
+    assert_receive :geoapify_request
+    assert {:ok, [_]} = Geocoder.suggest("syokimau")
+    refute_receive :geoapify_request
+  end
+
+  test "autocomplete failures do not fall back to public Nominatim, explicit searches can" do
+    Application.put_env(:deal_agent, :geoapify_api_key, "test-only-key")
+    parent = self()
+
+    Application.put_env(:deal_agent, :location_geocoder_request_options,
+      plug: fn conn ->
+        send(parent, {:provider, conn.host})
+
+        if conn.host == "api.geoapify.com",
+          do: Plug.Conn.send_resp(conn, 503, "Unavailable"),
+          else: Req.Test.json(conn, [])
+      end
+    )
+
+    assert {:error, :search_unavailable} = Geocoder.suggest("Syokimau")
+    assert_receive {:provider, "api.geoapify.com"}
+    refute_receive {:provider, "nominatim.openstreetmap.org"}
+    assert {:ok, []} = Geocoder.search("Syokimau")
+    assert_receive {:provider, "api.geoapify.com"}
+    assert_receive {:provider, "nominatim.openstreetmap.org"}
   end
 end

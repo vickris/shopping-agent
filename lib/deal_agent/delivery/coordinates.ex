@@ -5,7 +5,7 @@ defmodule DealAgent.Delivery.Coordinates do
   # before the changed application configuration has been reloaded.
   def protect_logs do
     keys =
-      ~w(coordinates latitude longitude accuracy delivery_location delivery_latitude delivery_longitude selected_location location_label location_query remote_input remote_frame)
+      ~w(coordinates latitude longitude accuracy delivery_location delivery_latitude delivery_longitude selected_location location_label location_query apiKey geoapify_api_key remote_input remote_frame)
 
     filters =
       case Application.get_env(:phoenix, :filter_parameters, ["password"]) do

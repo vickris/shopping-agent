@@ -258,3 +258,39 @@ test('Naivas React GPS pin opens required details without claiming confirmation'
   assert.deepEqual(await page.evaluate(()=>window.usedPoint),[point.latitude,point.longitude]);
   assert.equal(await page.evaluate(()=>Boolean(window.saved)),false);
 }));
+
+test('location autocomplete opens accessible suggestions and selects with the keyboard', async () => {
+  const source = (await readFile(new URL('../../assets/js/location_picker.js', import.meta.url), 'utf8'))
+    .replace('import L from "leaflet"', 'const L = {}');
+  const html = `<div id="location" data-autocomplete="true"><form data-location-search>
+    <input data-location-query role="combobox" aria-expanded="false" aria-controls="matches">
+    <button data-search-button>Search</button></form><button data-use-location>GPS</button>
+    <button data-use-map-centre>Map centre</button><div id="matches" data-search-results role="listbox" hidden></div>
+    <p data-location-progress></p><p data-selected-address></p><button data-confirm-location disabled>Use this location</button></div>`;
+  await fixture('https://shop.test/', html, async page => {
+    await page.evaluate(async source => {
+      const {LocationPicker} = await import('data:text/javascript,' + encodeURIComponent(source));
+      const handlers = {};
+      window.events = [];
+      window.hook = {...LocationPicker, el:document.querySelector('#location'),
+        handleEvent:(name, fn)=>handlers[name]=fn,
+        pushEvent:(name, data)=>{
+          window.events.push({name, data});
+          if (name==='suggest-location') handlers['location-picker:suggestions']({request_id:data.request_id,
+            places:[{label:'Syokimau, Kenya', latitude:-1.36, longitude:36.92}]});
+        }};
+      window.hook.mounted();
+    }, source);
+    const input = page.getByRole('combobox');
+    await input.fill('Syokimau');
+    await page.getByRole('option', {name:'Syokimau, Kenya'}).waitFor();
+    assert.equal(await input.getAttribute('aria-expanded'), 'true');
+    await input.press('ArrowDown');
+    assert.equal(await input.getAttribute('aria-activedescendant'), 'location-option-0');
+    await input.press('Enter');
+    assert.equal(await page.locator('[data-selected-address]').innerText(), 'Syokimau, Kenya');
+    assert.equal(await input.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.getByRole('button',{name:'Use this location'}).isEnabled(), true);
+    assert.deepEqual(await page.evaluate(()=>window.events.map(event=>event.name)), ['suggest-location']);
+  });
+});

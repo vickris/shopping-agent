@@ -177,3 +177,5 @@ a { color:var(--teal); }
 .location-search-results button:hover { background:#f1f8f6; }
 .location-sharing-note { font-size:0.75rem; line-height:1.6; color:var(--muted); margin:1rem 0; }
 @media(max-width:480px) { .location-map { height:260px; } #location-settings-container { padding:3rem 1rem 1rem; } }
+
+.location-search-results [aria-selected="true"], .location-search-results button:focus-visible { background:#f1f8f6; outline:2px solid var(--teal); outline-offset:-2px; }
