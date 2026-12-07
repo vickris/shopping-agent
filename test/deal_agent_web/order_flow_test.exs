@@ -20,7 +20,7 @@ defmodule DealAgentWeb.OrderFlowTest do
     |> element("button[phx-click='review-order'][phx-value-store='carrefour']")
     |> render_click()
 
-    assert has_element?(view, "#order-review", "Review your carrefour order")
+    assert has_element?(view, "#order-review", "Review your Carrefour order")
     refute has_element?(view, "button[phx-click='shop-now']")
 
     result =

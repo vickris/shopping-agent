@@ -1075,80 +1075,129 @@
 <section
   :if={@order_plan}
   id="order-review"
-  class="fixed inset-0 z-50 overflow-y-auto bg-white p-8"
+  class="order-review-page"
   aria-labelledby="order-review-title"
+  role="dialog"
+  aria-modal="true"
+  phx-window-keydown="close-order"
+  phx-key="escape"
+  phx-mounted={JS.push_focus() |> JS.focus(to: "#order-review-title")}
+  phx-remove={JS.pop_focus()}
 >
-  <h2 id="order-review-title" class="text-2xl font-bold">
-    Review your {@order_plan.store} order
-  </h2>
-  <p>One supermarket per order. Only the selected items below are included.</p>
-  <p :if={@order_plan[:delivery_location]} id="order-selected-location">
-    Delivery pin: {@order_plan.delivery_location["label"]}
-  </p>
-  <ul class="my-4">
-    <li :for={line <- @order_plan.products}>
-      {line.packs} × {line.name} — KES {line.expected_price} per pack
-    </li>
-  </ul>
-  <p>
-    Estimated groceries: KES {@order_plan.estimated_total}. Final prices and availability are confirmed by your rider.
-  </p>
-  <p :if={@order_plan.skipped_count > 0}>
-    {@order_plan.skipped_count} unselected item(s) are excluded.
-  </p>
-  <p>Delivery fee and payment arrangement: pending confirmation. No payment is collected here.</p>
-  <.form
-    :if={@current_customer}
-    for={@order_form}
-    id="place-order-form"
-    phx-submit="place-order"
-    class="my-6 max-w-lg space-y-4"
-  >
-    <p :if={@order_plan[:pickup_branch_id]} id="automatic-pickup">
-      Pickup store confirmed. We will find an available rider within 5 km of this supermarket.
-    </p>
-    <p :if={!@order_plan[:pickup_branch_id]} id="pickup-location-pending" class="text-amber-800">
-      Choose the supermarket pickup branch below, or confirm your store in location settings. Coordinates are supplied automatically when available. Rider search starts once the pickup branch is confirmed.
-    </p>
-    <.input
-      :if={
-        !@order_plan[:pickup_branch_id] and
-          DealAgent.Dispatch.Matching.branches(@order_plan.store) != []
-      }
-      field={@order_form[:branch_id]}
-      label="Pickup branch"
-      type="select"
-      prompt="Choose pickup branch"
-      options={
-        Enum.map(DealAgent.Dispatch.Matching.branches(@order_plan.store), &{&1.name, &1.id})
-      }
-      required
-    />
-    <.input field={@order_form[:customer_name]} label="Your name" required maxlength="120" />
-    <.input field={@order_form[:phone]} label="Phone number" type="tel" required maxlength="30" />
-    <.input
-      field={@order_form[:address]}
-      label="Delivery address and landmark"
-      type="textarea"
-      required
-      minlength="5"
-      maxlength="1000"
-    />
-    <.input
-      field={@order_form[:instructions]}
-      label="Delivery instructions (optional)"
-      type="textarea"
-      maxlength="2000"
-    />
-    <.button phx-disable-with="Placing order…">Place order</.button>
-  </.form>
-  <div :if={is_nil(@current_customer)} class="my-6 space-y-3">
-    <p>
-      Sign in to save this order to your account. Your selected basket will be kept while you sign in.
-    </p>
-    <button phx-click="sign-in-to-order" class="rounded bg-blue-800 p-3 text-white">
-      Sign in to place order
-    </button>
-  </div>
-  <button phx-click="close-order" class="underline">Back to comparison</button>
+  <.focus_wrap id="order-review-content" class="order-review-card">
+    <header class="order-review-header">
+      <span class="order-review-icon" aria-hidden="true">
+        <.icon name="hero-shopping-bag" class="h-6 w-6" />
+      </span>
+      <p class="eyebrow">YOUR BASKET, READY TO REVIEW</p>
+      <h2 id="order-review-title" tabindex="-1">
+        Review your {String.capitalize(@order_plan.store)} order
+      </h2>
+      <p>One supermarket per order. Only your selected items are included.</p>
+    </header>
+    <div
+      :if={@order_plan[:delivery_location]}
+      id="order-selected-location"
+      class="order-review-location"
+    >
+      <.icon name="hero-map-pin" class="h-5 w-5 shrink-0" />
+      <div>
+        <span>Delivery pin</span>
+        <p>{@order_plan.delivery_location["label"]}</p>
+      </div>
+    </div>
+    <section class="order-review-basket" aria-label="Selected groceries">
+      <div class="order-review-section-title">
+        <h3>Your items</h3>
+        <span>{length(@order_plan.products)} selected</span>
+      </div>
+      <ul class="order-review-items">
+        <li :for={line <- @order_plan.products}>
+          <span class="order-review-quantity">{line.packs} ×</span>
+          <span class="order-review-product">{line.name}</span>
+          <span class="order-review-price">KES {line.expected_price}<small>per pack</small></span>
+        </li>
+      </ul>
+      <div class="order-review-total">
+        <span>Estimated groceries</span><strong>KES {@order_plan.estimated_total}</strong>
+      </div>
+      <p :if={@order_plan.skipped_count > 0} class="order-review-note">
+        {@order_plan.skipped_count} unselected item(s) are excluded.
+      </p>
+      <p class="order-review-note">Final prices and availability are confirmed by your rider.</p>
+      <p class="order-review-note">
+        Delivery fee and payment arrangement: pending confirmation. No payment is collected here.
+      </p>
+    </section>
+    <.form
+      :if={@current_customer}
+      for={@order_form}
+      id="place-order-form"
+      phx-submit="place-order"
+      class="order-review-form space-y-4"
+    >
+      <p :if={@order_plan[:pickup_branch_id]} id="automatic-pickup">
+        Pickup store confirmed. We will find an available rider within 5 km of this supermarket.
+      </p>
+      <p :if={!@order_plan[:pickup_branch_id]} id="pickup-location-pending" class="text-amber-800">
+        Choose the supermarket pickup branch below, or confirm your store in location settings. Coordinates are supplied automatically when available. Rider search starts once the pickup branch is confirmed.
+      </p>
+      <.input
+        :if={
+          !@order_plan[:pickup_branch_id] and
+            DealAgent.Dispatch.Matching.branches(@order_plan.store) != []
+        }
+        field={@order_form[:branch_id]}
+        label="Pickup branch"
+        type="select"
+        prompt="Choose pickup branch"
+        options={
+          Enum.map(DealAgent.Dispatch.Matching.branches(@order_plan.store), &{&1.name, &1.id})
+        }
+        required
+      />
+      <h3 class="order-review-form-title">Delivery details</h3>
+      <div class="order-review-contact">
+        <.input field={@order_form[:customer_name]} label="Your name" required maxlength="120" />
+        <.input
+          field={@order_form[:phone]}
+          label="Phone number"
+          type="tel"
+          required
+          maxlength="30"
+        />
+      </div>
+      <.input
+        field={@order_form[:address]}
+        label="Delivery address and landmark"
+        type="textarea"
+        required
+        minlength="5"
+        maxlength="1000"
+      />
+      <.input
+        field={@order_form[:instructions]}
+        label="Delivery instructions (optional)"
+        type="textarea"
+        maxlength="2000"
+      />
+      <button type="submit" class="order-review-primary" phx-disable-with="Placing order…">
+        Place order
+      </button>
+    </.form>
+    <div :if={is_nil(@current_customer)} class="order-review-sign-in">
+      <h3>Save your order</h3>
+      <p>
+        Sign in to save this order to your account. Your selected basket will be kept while you sign in.
+      </p>
+      <button type="button" phx-click="sign-in-to-order" class="order-review-primary">
+        Sign in to place order
+      </button>
+    </div>
+    <footer class="order-review-footer">
+      <button type="button" phx-click="close-order">
+        <.icon name="hero-arrow-left" class="h-4 w-4" />Back to comparison
+      </button>
+    </footer>
+  </.focus_wrap>
 </section>
