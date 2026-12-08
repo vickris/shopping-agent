@@ -66,7 +66,10 @@ defmodule DealAgentWeb.NaivasStoreSelectionTest do
     view |> form("#chat-form", chat: %{message: "1 litre of milk"}) |> render_submit()
     render_async(view, 2000)
     render_async(view, 2000)
-    view |> element("[phx-value-product-id='naivas-milk']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='naivas-milk']")
+    |> render_click()
 
     view
     |> element("button[phx-click='review-order'][phx-value-store='naivas']")

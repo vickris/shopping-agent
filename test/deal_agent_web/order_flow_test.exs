@@ -14,7 +14,10 @@ defmodule DealAgentWeb.OrderFlowTest do
 
     render_async(view, 2000)
     render_async(view, 2000)
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
 
     view
     |> element("button[phx-click='review-order'][phx-value-store='carrefour']")

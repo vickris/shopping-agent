@@ -5,6 +5,9 @@ export const validPoint = p => p && Number.isFinite(p.latitude) && Number.isFini
   p.latitude >= -90 && p.latitude <= 90 && p.longitude >= -180 && p.longitude <= 180 &&
   Number.isFinite(p.accuracy) && p.accuracy >= 0 && p.accuracy <= 100000
 
+const sameLocation = (a, b) => a?.coordinates && b?.coordinates &&
+  a.coordinates.latitude === b.coordinates.latitude && a.coordinates.longitude === b.coordinates.longitude
+
 export const LocationPicker = {
   mounted() {
     this.dead = false
@@ -136,11 +139,20 @@ export const LocationPicker = {
       if (location) this.rememberLocation(location)
       if (this.map && this.intent === this.openIntent) { this.restore(); this.openIntent = this.intent }
     })
+    this.handleEvent("location-picker:stores", ({location}) => {
+      if (!location || !this.confirmed || !sameLocation(location, this.confirmed)) return
+      this.confirmed = location
+      this.rememberLocation(location)
+    })
     this.restoreSavedLocation()
   },
   rememberLocation(location) {
     try {
-      localStorage.setItem(this.el.dataset.locationStorageKey || "deal-agent:location:v1:guest", JSON.stringify(location))
+      const key = this.el.dataset.locationStorageKey || "deal-agent:location:v1:guest"
+      let previous = null
+      try { previous = JSON.parse(localStorage.getItem(key) || "null") } catch {}
+      const stores = {...(sameLocation(previous, location) ? previous.stores : {}), ...location.stores}
+      localStorage.setItem(key, JSON.stringify({...location, stores}))
     } catch {} // Storage may be unavailable; the current session still works.
   },
   restoreSavedLocation() {
@@ -156,7 +168,7 @@ export const LocationPicker = {
         return
       }
       this.restoringLocation = true
-      this.pushEvent("restore-location", {coordinates: saved.coordinates, location_label: saved.label}, reply => {
+      this.pushEvent("restore-location", {coordinates: saved.coordinates, location_label: saved.label, stores: saved.stores || {}}, reply => {
         this.restoringLocation = false
         if (this.dead || !reply.accepted) return
         this.confirmed = reply.location

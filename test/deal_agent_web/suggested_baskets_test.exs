@@ -12,7 +12,14 @@ defmodule DealAgentWeb.SuggestedBasketsTest do
 
   test "shows complete suggested costs before the shopper selects products", %{conn: conn} do
     view = milk_baskets(conn)
-    assert has_element?(view, "#basket-product-review[hidden]")
+    refute has_element?(view, "#basket-product-review[hidden]")
+    assert has_element?(view, "#suggested-baskets[hidden]")
+
+    for store <- ~w(carrefour quickmart naivas foodplus) do
+      assert has_element?(view, ".#{store}-selection")
+      refute has_element?(view, "##{store}-total[hidden]")
+    end
+
     assert has_element?(view, "#carrefour-basket .basket-estimate", "KES 378")
     assert has_element?(view, "#quickmart-basket .basket-estimate", "KES 260")
 
@@ -39,7 +46,7 @@ defmodule DealAgentWeb.SuggestedBasketsTest do
     view |> element("#review-carrefour-basket") |> render_click()
     view |> element(".carrefour-selection [phx-click='clear-selection']") |> render_click()
     assert has_element?(view, "#carrefour-basket .basket-coverage", "0 of 1 items matched")
-    view |> element(".basket-back-button") |> render_click()
+    view |> element("[phx-click='close-basket']") |> render_click()
     view |> element("#review-carrefour-basket") |> render_click()
     refute has_element?(view, ".carrefour-selection")
   end

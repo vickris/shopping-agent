@@ -4,16 +4,21 @@ defmodule DealAgentWeb.BasketComparison do
   attr :baskets, :list, required: true
   attr :item_count, :integer, required: true
   attr :assumptions, :integer, required: true
+  attr :hidden, :boolean, default: false
 
   def comparison(assigns) do
     ~H"""
     <section
       id="suggested-baskets"
+      hidden={@hidden}
       class="basket-comparison"
       aria-labelledby="basket-comparison-heading"
     >
       <p class="eyebrow">YOUR LIST. ONE BASKET PER STORE.</p>
-      <h2 id="basket-comparison-heading">Compare suggested baskets</h2>
+      <h2 id="basket-comparison-heading" tabindex="-1">Compare suggested baskets</h2>
+      <button type="button" phx-click="review-all-baskets" class="basket-back-button">
+        Compare all products side by side
+      </button>
       <p class="basket-intro">
         We suggest the lowest-cost matching packs from the products found at each supermarket.
         Review the products and quantities before you order.

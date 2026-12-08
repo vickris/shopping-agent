@@ -39,7 +39,11 @@ defmodule DealAgentWeb.ReorderTest do
     refute has_element?(view, ".store-heading.store-naivas")
     refute has_element?(view, ".carrefour-selection")
     assert has_element?(view, "#carrefour-total button[disabled]")
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
+
     assert has_element?(view, "#carrefour-total", "KES 378.00")
     view |> element("#carrefour-total button") |> render_click()
     assert has_element?(view, "#order-review", "378")

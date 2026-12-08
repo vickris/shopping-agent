@@ -86,7 +86,7 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:order_request_key, Ecto.UUID.generate())
      |> assign(:order_form, to_form(%{}, as: :order))
      |> assign(:candidate_filters, %{})
-     |> assign(:review_store, nil)
+     |> assign(:review_store, "all")
      |> assign(:basket_customizations, MapSet.new())
      |> assign(:store_queries, %{})
      |> assign(:search_requests, %{})
@@ -205,14 +205,22 @@ defmodule DealAgentWeb.ShopperLive do
 
   defp confirmed_pickup_name(socket, store) do
     case socket.assigns.delivery_sessions[store] do
-      %{status: "confirmed", branch: name} when is_binary(name) -> name
-      _ -> nil
+      %{status: status, branch: name, pickup_branch_id: id}
+      when status in ["confirmed", "remembered"] and is_binary(name) and is_binary(id) ->
+        name
+
+      %{status: "confirmed", branch: name} when is_binary(name) ->
+        name
+
+      _ ->
+        nil
     end
   end
 
   defp confirmed_pickup(socket, store) do
     case socket.assigns.delivery_sessions[store] do
-      %{status: "confirmed", pickup_branch_id: id} when is_binary(id) ->
+      %{status: status, pickup_branch_id: id}
+      when status in ["confirmed", "remembered"] and is_binary(id) ->
         id
 
       %{status: "confirmed", branch: name} ->
@@ -283,6 +291,9 @@ defmodule DealAgentWeb.ShopperLive do
 
   def handle_event("close-basket", _, socket),
     do: {:noreply, assign(socket, :review_store, nil)}
+
+  def handle_event("review-all-baskets", _, socket),
+    do: {:noreply, assign(socket, :review_store, "all")}
 
   def handle_event("review-order", params, socket) do
     with store when not is_nil(store) <- store_for(params),
@@ -384,16 +395,14 @@ defmodule DealAgentWeb.ShopperLive do
 
   def handle_event("open-location-settings", _, socket) do
     {:noreply,
-     push_event(socket, "location-picker:state", %{location: socket.assigns.selected_location})}
+     push_event(socket, "location-picker:state", %{location: remembered_location(socket)})}
   end
 
   def handle_event("restore-location", params, socket) do
     if socket.assigns.selected_location do
-      {:reply, %{accepted: true, changed: false, location: socket.assigns.selected_location},
-       socket}
+      {:reply, %{accepted: true, changed: false, location: remembered_location(socket)}, socket}
     else
-      {:reply, reply, updated} = handle_event("confirm-location", params, socket)
-      {:reply, Map.put(reply, :location, updated.assigns.selected_location), updated}
+      restore_browser_stores(params, socket)
     end
   end
 
@@ -694,6 +703,42 @@ defmodule DealAgentWeb.ShopperLive do
 
       _ ->
         {:noreply, socket}
+    end
+  end
+
+  def handle_event("verify-store-location", %{"store" => store_id}, socket) do
+    with store when not is_nil(store) <- store_for(%{"store" => store_id}),
+         %{coordinates: point} <- socket.assigns.selected_location,
+         false <- Enum.any?(socket.assigns.cart_jobs, fn {_, job} -> job.status != "closed" end),
+         {:ok, id} <-
+           DeliverySessions.start(self(), store_id, "Near you", %{
+             "latitude" => point.latitude,
+             "longitude" => point.longitude,
+             "accuracy" => point.accuracy
+           }) do
+      profile = %{
+        id: id,
+        status: "opening",
+        area: "Near you",
+        label: nil,
+        source: :browser_location,
+        message: "Checking the store serving your selected pin…"
+      }
+
+      {:noreply,
+       assign(
+         socket,
+         :delivery_sessions,
+         Map.put(socket.assigns.delivery_sessions, store.id, profile)
+       )}
+    else
+      _ ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "This store cannot be verified right now. Close active store sessions and try again."
+         )}
     end
   end
 
@@ -1547,6 +1592,11 @@ defmodule DealAgentWeb.ShopperLive do
 
               socket = location_progress(socket)
 
+              socket =
+                push_event(socket, "location-picker:stores", %{
+                  location: remembered_location(socket)
+                })
+
               {:noreply,
                Enum.reduce(
                  socket.assigns.shopping_list.items,
@@ -1740,6 +1790,9 @@ defmodule DealAgentWeb.ShopperLive do
 
   defp store_readiness(profiles, message) do
     cond do
+      Enum.any?(profiles, fn {_, profile} -> profile.status == "remembered" end) ->
+        "remembered"
+
       Enum.any?(profiles, fn {_, profile} -> profile.status == "confirmed" end) ->
         "ready"
 
@@ -1808,6 +1861,45 @@ defmodule DealAgentWeb.ShopperLive do
   defp cart_error_message(_),
     do:
       "The Carrefour cart browser could not start. Check that Node and Playwright Firefox are installed."
+
+  defp restore_browser_stores(
+         %{"coordinates" => point, "location_label" => label} = params,
+         socket
+       ) do
+    stores = DealAgent.Delivery.RememberedStores.restore(params["stores"])
+
+    with true <- map_size(stores) > 0,
+         {:ok, %{} = coordinates} <- DealAgent.Delivery.Coordinates.normalize(point),
+         true <- is_binary(label) and String.length(String.trim(label)) in 1..200 do
+      socket =
+        socket
+        |> assign(:selected_location, %{coordinates: coordinates, label: String.trim(label)})
+        |> assign(:delivery_sessions, stores)
+        |> assign(
+          :location_message,
+          "Using your remembered stores. Delivery and stock remain unconfirmed."
+        )
+
+      {:reply, %{accepted: true, changed: false, location: remembered_location(socket)}, socket}
+    else
+      _ ->
+        {:reply, reply, updated} = handle_event("confirm-location", params, socket)
+        {:reply, Map.put(reply, :location, remembered_location(updated)), updated}
+    end
+  end
+
+  defp restore_browser_stores(params, socket),
+    do: handle_event("confirm-location", params, socket)
+
+  defp remembered_location(socket) do
+    if socket.assigns.selected_location do
+      Map.put(
+        socket.assigns.selected_location,
+        :stores,
+        DealAgent.Delivery.RememberedStores.snapshot(socket.assigns.delivery_sessions)
+      )
+    end
+  end
 
   defp filtered_products(products, query) do
     terms = query |> String.downcase() |> String.split()
@@ -2297,7 +2389,7 @@ defmodule DealAgentWeb.ShopperLive do
   end
 
   defp refresh_review_suggestions(socket, store) do
-    if Map.get(socket.assigns, :review_store) == store.id,
+    if Map.has_key?(socket.assigns, :basket_customizations),
       do: assign(socket, store.selections_key, basket_choices(socket.assigns, store)),
       else: socket
   end
@@ -2434,7 +2526,7 @@ defmodule DealAgentWeb.ShopperLive do
           fn {_, id} -> id in item_ids end
         )
       )
-      |> assign(:review_store, if(item_ids == [], do: nil, else: socket.assigns.review_store))
+      |> assign(:review_store, if(item_ids == [], do: "all", else: socket.assigns.review_store))
 
     socket =
       assign(

@@ -62,6 +62,38 @@ defmodule DealAgentWeb.LocationPickerTest do
     refute has_element?(view, "#selected-delivery-location")
   end
 
+  test "remembered stores restore without opening retailer browsers and stay unverified", %{
+    conn: conn
+  } do
+    {:ok, view, _} = live(conn, "/")
+
+    render_hook(view, "restore-location", %{
+      coordinates: %{latitude: -1.36, longitude: 36.92, accuracy: 0},
+      location_label: "Saved home",
+      stores:
+        Map.new(
+          ~w(carrefour quickmart naivas foodplus),
+          &{&1, %{label: "Saved #{&1} store", id: "untrusted-session", status: "confirmed"}}
+        )
+    })
+
+    assert has_element?(view, "#store-readiness[data-state=remembered]")
+
+    for store <- ~w(carrefour quickmart naivas foodplus) do
+      assert has_element?(view, "##{store}-delivery", "Saved #{store} store")
+      assert has_element?(view, "##{store}-delivery", "Remembered store · delivery unconfirmed")
+    end
+
+    sessions = :sys.get_state(DealAgent.Delivery.Sessions)
+    refute Enum.any?(sessions, fn {_, session} -> session.owner == view.pid end)
+    view |> element("#open-store-settings") |> render_click()
+    view |> element("#quickmart-delivery [phx-click='verify-store-location']") |> render_click()
+
+    assert Enum.any?(:sys.get_state(DealAgent.Delivery.Sessions), fn {_, session} ->
+             session.owner == view.pid and session.store == "quickmart"
+           end)
+  end
+
   test "restoring a saved pin initializes stores and never replaces a newer selection", %{
     conn: conn
   } do

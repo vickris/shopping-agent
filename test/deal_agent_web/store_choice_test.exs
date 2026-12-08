@@ -60,7 +60,10 @@ defmodule DealAgentWeb.StoreChoiceTest do
              |> Floki.find("#supermarket-results tbody > tr")
            ) == 3
 
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
+
     assert has_element?(view, ".carrefour-selection", "Selected for milk")
     assert has_element?(view, "#carrefour-total", "KES 189.00")
   end
@@ -122,7 +125,9 @@ defmodule DealAgentWeb.StoreChoiceTest do
     for store <- [:carrefour, :quickmart, :naivas, :foodplus],
         do: assert_receive({:store_search, ^store, "milk"})
 
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
 
     view
     |> element("button[phx-click='review-order'][phx-value-store='carrefour']")

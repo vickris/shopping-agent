@@ -22,7 +22,11 @@ defmodule DealAgentWeb.OnlinePreviewTest do
     render_async(view, 2000)
     render_async(view, 2000)
     assert has_element?(view, ".carrefour-product")
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
+
     assert has_element?(view, ".carrefour-selection")
     assert has_element?(view, "#carrefour-total button:not([disabled])", "Place order")
     view |> element("#carrefour-total button") |> render_click()

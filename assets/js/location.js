@@ -1,4 +1,4 @@
-// The estimate is a clock, not a readiness signal: only a store confirmation unlocks nearby shopping.
+// Keep live store confirmations distinct from remembered store preferences and reference prices.
 export const StoreReadiness = {
   mounted() {
     // Initial estimate: first live confirmation ~30s plus the browser's 15s location budget.
@@ -22,11 +22,13 @@ export const StoreReadiness = {
     const state = this.refreshing ? "locating" : this.el.dataset.state
     const seconds = Math.max(0, Math.ceil((this.deadline - Date.now()) / 1000))
     const waiting = state === "locating"
-    const title = waiting ? "Locating stores" : state === "ready" ? "Ready to shop" : state === "choose_location" ? "Choose your location" : "You can start shopping"
+    const title = waiting ? "Locating stores" : state === "remembered" ? "Using your saved stores" : state === "ready" ? "Ready to shop" : state === "choose_location" ? "Choose your location" : "You can start shopping"
     const detail = waiting
       ? seconds > 0
         ? "Estimated time until the first supermarket is ready."
         : "Taking a little longer. Waiting for a supermarket to confirm your location."
+      : state === "remembered"
+        ? "Your previous store choices are restored. Compare reference prices; delivery and stock are unconfirmed."
       : state === "ready"
         ? "A supermarket is located. Add your shopping list in chat."
         : state === "choose_location"

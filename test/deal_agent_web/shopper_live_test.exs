@@ -246,7 +246,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
     render_async(view, 3000)
-    assert has_element?(view, "#carrefour-total", "unselected item(s) will be skipped")
+    assert has_element?(view, "#carrefour-total", "KES 378.00")
 
     view
     |> element("[phx-click='select-product'][phx-value-product-id='milk-500']")
@@ -286,7 +286,8 @@ defmodule DealAgentWeb.ShopperLiveTest do
     add_item(view, "milk")
     render_async(view, 3000)
     render_click(view, "select-product", %{"item-id" => "missing", "product-id" => "milk-1"})
-    refute has_element?(view, ".carrefour-selection")
+    assert has_element?(view, ".carrefour-selection", "2 packs")
+    view |> form(".carrefour-selection form", %{packs: "3"}) |> render_submit()
 
     view
     |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
@@ -309,7 +310,7 @@ defmodule DealAgentWeb.ShopperLiveTest do
     assert has_element?(view, ".quickmart-product", "Quickmart Milk 500Ml")
     assert has_element?(view, ".naivas-product", "Naivas Milk 500Ml")
     assert has_element?(view, ".foodplus-product", "Foodplus Milk 500Ml")
-    view |> element("[phx-value-product-id='701']") |> render_click()
+    view |> element("[phx-click='select-product'][phx-value-product-id='701']") |> render_click()
     assert has_element?(view, ".foodplus-selection", "Selected for milk")
     assert has_element?(view, "#foodplus-total", "KES 280.00")
     assert has_element?(view, "#foodplus-total button[phx-click='review-order']:not([disabled])")
@@ -319,10 +320,21 @@ defmodule DealAgentWeb.ShopperLiveTest do
 
     view |> form(".foodplus-selection form", %{packs: "5"}) |> render_submit()
     assert has_element?(view, "#foodplus-total", "KES 350.00")
-    view |> element("[phx-value-product-id='naivas-milk']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='naivas-milk']")
+    |> render_click()
+
     assert has_element?(view, "#naivas-total", "KES 280.00")
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
-    view |> element("[phx-value-product-id='quick-milk']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='quick-milk']")
+    |> render_click()
+
     assert has_element?(view, "#carrefour-total", "KES 378.00")
     assert has_element?(view, "#quickmart-total", "KES 260.00")
     view |> form(".quickmart-selection form", %{packs: "5"}) |> render_submit()
@@ -379,7 +391,11 @@ defmodule DealAgentWeb.ShopperLiveTest do
     render_async(view, 3000)
     render_async(view, 3000)
     assert has_element?(view, "#supermarket-results", "Quantity unspecified")
-    view |> element("[phx-value-product-id='milk-500']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-500']")
+    |> render_click()
+
     assert has_element?(view, ".carrefour-selection", "1 packs · Row cost: KES 99.00")
     assert has_element?(view, ".carrefour-selection", "Quantity unspecified · starts at 1 pack")
     view |> form(".carrefour-selection[id$='-milk-500'] form", %{packs: "2"}) |> render_submit()
@@ -419,7 +435,10 @@ defmodule DealAgentWeb.ShopperLiveTest do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
     render_async(view, 3000)
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
 
     view
     |> form(".candidate-filter[phx-change='filter-products'][id^='carrefour-filter-']", %{
@@ -443,8 +462,13 @@ defmodule DealAgentWeb.ShopperLiveTest do
     add_item(view, "milk")
     add_item(view, "bread")
     render_async(view, 3000)
+    view |> element(".carrefour-selection [phx-click='clear-selection']") |> render_click()
     assert has_element?(view, "#carrefour-total button[disabled]")
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
+
     view |> element("#carrefour-total button") |> render_click()
     assert has_element?(view, "#order-review", "1 unselected item(s) are excluded")
     assert has_element?(view, "#order-review", "378")
@@ -455,7 +479,11 @@ defmodule DealAgentWeb.ShopperLiveTest do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
     render_async(view, 3000)
-    view |> element("[phx-value-product-id='quick-milk']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='quick-milk']")
+    |> render_click()
+
     view |> element("#quickmart-total button") |> render_click()
     assert has_element?(view, "#order-review", "Review your Quickmart order")
     assert has_element?(view, "button[phx-click='sign-in-to-order']")
@@ -488,8 +516,15 @@ defmodule DealAgentWeb.ShopperLiveTest do
     {:ok, view, _} = live(conn, "/")
     add_item(view, "milk")
     render_async(view, 3000)
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
-    view |> element("[phx-value-product-id='quick-milk']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='quick-milk']")
+    |> render_click()
+
     view |> form("form[id^='carrefour-filter-']", %{query: "no match"}) |> render_change()
     assert has_element?(view, ".candidate-filter-empty")
     view |> form("form[id^='carrefour-filter-']", %{query: "slow milk"}) |> render_submit()
@@ -501,7 +536,11 @@ defmodule DealAgentWeb.ShopperLiveTest do
     refute has_element?(view, ".candidate-filter-empty")
     assert has_element?(view, "#supermarket-results", "Store search: slow milk")
     assert has_element?(view, "#supermarket-results", "Requested: 2 L")
-    view |> element("[phx-value-product-id='milk-1']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='milk-1']")
+    |> render_click()
+
     assert has_element?(view, "#carrefour-total", "KES 378.00")
   end
 

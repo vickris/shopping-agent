@@ -31,7 +31,11 @@ defmodule DealAgentWeb.DeliveryLocationTest do
     assert has_element?(view, ".comparison-only-notice", "Reference prices")
     view |> form("form[id^='carrefour-filter-']", %{query: "milk"}) |> render_submit()
     render_async(view, 3000)
-    view |> element("[phx-value-product-id='247170']") |> render_click()
+
+    view
+    |> element("[phx-click='select-product'][phx-value-product-id='247170']")
+    |> render_click()
+
     assert has_element?(view, "#carrefour-total", "KES 260.00")
 
     view
