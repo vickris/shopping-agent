@@ -747,7 +747,8 @@
         phx-update="ignore"
         data-tile-url={@location_tile_url}
         data-autocomplete={to_string(@location_autocomplete)}
-        data-location-storage-key={"deal-agent:location:v1:#{(@current_customer && @current_customer.id) || "guest"}"}
+        data-location-storage-key="deal-agent:location:v2:browser"
+        data-legacy-location-storage-key={"deal-agent:location:v1:#{(@current_customer && @current_customer.id) || "guest"}"}
         data-current-location={@selected_location && Jason.encode!(@selected_location)}
       >
         <form data-location-search class="location-search-form">

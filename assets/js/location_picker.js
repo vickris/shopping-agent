@@ -7,6 +7,10 @@ export const validPoint = p => p && Number.isFinite(p.latitude) && Number.isFini
 
 const sameLocation = (a, b) => a?.coordinates && b?.coordinates &&
   a.coordinates.latitude === b.coordinates.latitude && a.coordinates.longitude === b.coordinates.longitude
+const browserLocationKey = "deal-agent:location:v2:browser"
+const readStoredLocation = key => {
+  try { return JSON.parse(localStorage.getItem(key) || "null") } catch { return null }
+}
 
 export const LocationPicker = {
   mounted() {
@@ -103,10 +107,12 @@ export const LocationPicker = {
     this.submit = () => {
       if (!validPoint(this.draft) || this.saving || this.gpsPending) return
       const coordinates = {...this.draft}, label = this.label
+      this.pendingLocation = {coordinates, label}
       this.setSaving(true)
       this.status.textContent = "Saving your location…"
       this.pushEvent("confirm-location", {coordinates, location_label: label}, reply => {
         if (this.dead) return
+        this.pendingLocation = null
         this.setSaving(false)
         if (reply.accepted) {
           this.confirmed = {coordinates, label}
@@ -140,7 +146,8 @@ export const LocationPicker = {
       if (this.map && this.intent === this.openIntent) { this.restore(); this.openIntent = this.intent }
     })
     this.handleEvent("location-picker:stores", ({location}) => {
-      if (!location || !this.confirmed || !sameLocation(location, this.confirmed)) return
+      const active = this.pendingLocation || this.restoringSnapshot || this.confirmed
+      if (!location || !active || !sameLocation(location, active)) return
       this.confirmed = location
       this.rememberLocation(location)
     })
@@ -148,7 +155,7 @@ export const LocationPicker = {
   },
   rememberLocation(location) {
     try {
-      const key = this.el.dataset.locationStorageKey || "deal-agent:location:v1:guest"
+      const key = this.el.dataset.locationStorageKey || browserLocationKey
       let previous = null
       try { previous = JSON.parse(localStorage.getItem(key) || "null") } catch {}
       const stores = {...(sameLocation(previous, location) ? previous.stores : {}), ...location.stores}
@@ -158,18 +165,23 @@ export const LocationPicker = {
   restoreSavedLocation() {
     if (this.restoringLocation) return
     try {
-      const key = this.el.dataset.locationStorageKey || "deal-agent:location:v1:guest"
+      const key = this.el.dataset.locationStorageKey || browserLocationKey
       const server = this.el.dataset.currentLocation
-      const raw = server || localStorage.getItem(key)
-      if (!raw) return
-      const saved = JSON.parse(raw)
+      const cached = readStoredLocation(key) ||
+        readStoredLocation(this.el.dataset.legacyLocationStorageKey || "deal-agent:location:v1:guest") ||
+        readStoredLocation("deal-agent:location:v1:guest")
+      if (!cached && !server) return
+      const saved = server ? JSON.parse(server) : cached
+      if (sameLocation(saved, cached)) saved.stores = {...cached.stores, ...saved.stores}
       if (!validPoint(saved.coordinates) || typeof saved.label !== "string" || !saved.label.trim() || saved.label.length > 200) {
         localStorage.removeItem(key)
         return
       }
       this.restoringLocation = true
+      this.restoringSnapshot = saved
       this.pushEvent("restore-location", {coordinates: saved.coordinates, location_label: saved.label, stores: saved.stores || {}}, reply => {
         this.restoringLocation = false
+        this.restoringSnapshot = null
         if (this.dead || !reply.accepted) return
         this.confirmed = reply.location
         this.rememberLocation(reply.location)

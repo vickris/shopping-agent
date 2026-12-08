@@ -129,7 +129,7 @@ test('confirmed locations survive a reload; drafts and rejected selections are n
     next.sent[0].callback({accepted:true, location:{coordinates:chosen, label:'Saved entrance'}})
     assert.equal(next.hook.confirmed.label, 'Saved entrance')
     next.hook.destroyed()
-    saved.set('deal-agent:location:v1:guest', '{bad json')
+    saved.set('deal-agent:location:v2:browser', '{bad json')
     const corrupt = setup()
     assert.equal(corrupt.sent.length, 0)
     corrupt.hook.destroyed()
@@ -151,11 +151,53 @@ test('store preferences survive reloads, stay with their pin and ignore late eve
     assert.deepEqual(next.sent[0].payload.stores, stores)
     next.sent[0].callback({accepted:true,location:{coordinates:chosen,label:'Home',stores}})
     next.events.get('location-picker:stores')({location:{coordinates:{...chosen,latitude:0},label:'Elsewhere',stores:{naivas:{label:'Wrong store'}}}})
-    assert.deepEqual(JSON.parse(saved.get('deal-agent:location:v1:guest')).stores, stores)
+    assert.deepEqual(JSON.parse(saved.get('deal-agent:location:v2:browser')).stores, stores)
     next.hook.choose({...chosen,latitude:-1.28}, 'New home')
     next.hook.submit()
     next.sent[1].callback({accepted:true})
-    assert.deepEqual(JSON.parse(saved.get('deal-agent:location:v1:guest')).stores, {})
+    assert.deepEqual(JSON.parse(saved.get('deal-agent:location:v2:browser')).stores, {})
     next.hook.destroyed()
+  } finally { delete globalThis.localStorage }
+})
+
+test('migrates legacy guest preferences and keeps them when the account changes', () => {
+  const stores = {carrefour:{label:'Previously selected Carrefour'}}
+  const saved = new Map([['deal-agent:location:v1:guest', JSON.stringify({coordinates:chosen,label:'Home',stores})]])
+  globalThis.localStorage = {getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)}
+  try {
+    const first = setup({legacyLocationStorageKey:'deal-agent:location:v1:customer-one'})
+    assert.deepEqual(first.sent[0].payload.stores, stores)
+    first.sent[0].callback({accepted:true,location:{coordinates:chosen,label:'Home',stores}})
+    first.hook.destroyed()
+    const next = setup({legacyLocationStorageKey:'deal-agent:location:v1:customer-two'})
+    assert.deepEqual(next.sent[0].payload.stores, stores)
+    next.hook.destroyed()
+  } finally { delete globalThis.localStorage }
+})
+
+test('a server-restored pin retains cached store choices only when the pins match', () => {
+  const stores = {quickmart:{label:'Quickmart Syokimau'}}
+  const saved = new Map([['deal-agent:location:v2:browser',JSON.stringify({coordinates:chosen,label:'Home',stores})]])
+  globalThis.localStorage = {getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)}
+  try {
+    const same = setup({currentLocation:JSON.stringify({coordinates:chosen,label:'Server home'})})
+    assert.deepEqual(same.sent[0].payload.stores, stores)
+    same.hook.destroyed()
+    const other = setup({currentLocation:JSON.stringify({coordinates:{...chosen,latitude:-1.28},label:'New server pin'})})
+    assert.deepEqual(other.sent[0].payload.stores, {})
+    other.hook.destroyed()
+  } finally { delete globalThis.localStorage }
+})
+
+test('fast store confirmations arriving before the restore reply are retained', () => {
+  const saved = new Map([['deal-agent:location:v2:browser',JSON.stringify({coordinates:chosen,label:'Home'})]])
+  globalThis.localStorage = {getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)}
+  try {
+    const current = setup()
+    const stores = {naivas:{label:'Naivas Syokimau'}}
+    current.events.get('location-picker:stores')({location:{coordinates:chosen,label:'Home',stores}})
+    current.sent[0].callback({accepted:true,location:{coordinates:chosen,label:'Home',stores:{}}})
+    assert.deepEqual(JSON.parse(saved.get('deal-agent:location:v2:browser')).stores, stores)
+    current.hook.destroyed()
   } finally { delete globalThis.localStorage }
 })

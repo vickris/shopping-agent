@@ -127,4 +127,35 @@ defmodule DealAgentWeb.LocationPickerTest do
     assert has_element?(view, "#selected-delivery-location", "Saved Syokimau entrance")
     refute has_element?(view, "#selected-delivery-location", "Stale cached pin")
   end
+
+  test "a pin restored by the server can still recover matching browser store choices" do
+    point = %{latitude: -1.36, longitude: 36.92, accuracy: 0}
+
+    socket = %Phoenix.LiveView.Socket{
+      assigns: %{
+        __changed__: %{},
+        selected_location: %{coordinates: point, label: "Server-selected home"},
+        delivery_sessions: %{}
+      }
+    }
+
+    params = %{
+      "coordinates" => Map.new(point, fn {key, value} -> {Atom.to_string(key), value} end),
+      "location_label" => "Cached home",
+      "stores" => %{"carrefour" => %{"label" => "Saved Carrefour"}}
+    }
+
+    assert {:reply, %{accepted: true}, restored} =
+             DealAgentWeb.ShopperLive.handle_event("restore-location", params, socket)
+
+    assert restored.assigns.delivery_sessions["carrefour"].status == "remembered"
+    assert restored.assigns.selected_location.label == "Server-selected home"
+    different = put_in(params, ["coordinates", "latitude"], -1.28)
+
+    assert {:reply, _, unchanged} =
+             DealAgentWeb.ShopperLive.handle_event("restore-location", different, socket)
+
+    assert unchanged.assigns.delivery_sessions == %{}
+    assert unchanged.assigns.selected_location == socket.assigns.selected_location
+  end
 end

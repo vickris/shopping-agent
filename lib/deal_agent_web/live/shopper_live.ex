@@ -400,7 +400,23 @@ defmodule DealAgentWeb.ShopperLive do
 
   def handle_event("restore-location", params, socket) do
     if socket.assigns.selected_location do
-      {:reply, %{accepted: true, changed: false, location: remembered_location(socket)}, socket}
+      current = socket.assigns.selected_location
+
+      same_pin =
+        case DealAgent.Delivery.Coordinates.normalize(params["coordinates"]) do
+          {:ok, %{} = point} ->
+            point.latitude == current.coordinates.latitude and
+              point.longitude == current.coordinates.longitude
+
+          _ ->
+            false
+        end
+
+      if same_pin and map_size(socket.assigns.delivery_sessions) == 0 do
+        restore_browser_stores(Map.put(params, "location_label", current.label), socket)
+      else
+        {:reply, %{accepted: true, changed: false, location: remembered_location(socket)}, socket}
+      end
     else
       restore_browser_stores(params, socket)
     end
