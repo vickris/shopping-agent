@@ -125,7 +125,9 @@
             <p>
               Tell me what you need, with quantities if you know them. You can include several items in one message.
             </p>
-            <div class="example-request">Try: “2 litres of milk”</div>
+            <div class="example-request">
+              Try: “I want 500ml milk 6 packets, 18l water, and 2kg omo”
+            </div>
           </div>
         <% end %>
 
@@ -206,7 +208,7 @@
         <div class="chat-compose flex gap-2">
           <.input
             field={@chat_form[:message]}
-            placeholder="e.g. 2 litres of milk"
+            placeholder="I want 500ml milk 6 packets, 18l water, and 2kg omo"
             aria-label="Shopping request"
             disabled={@agent_status == :thinking}
             autocomplete="off"
