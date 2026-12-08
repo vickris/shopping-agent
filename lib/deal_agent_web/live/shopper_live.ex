@@ -7,6 +7,7 @@ defmodule DealAgentWeb.ShopperLive do
   alias DealAgent.Chat.Message
   alias DealAgent.Shopping.IntentHandler
   alias DealAgent.Shopping.Selection
+  alias DealAgent.Shopping.SuggestedBasket
   alias DealAgent.Shopping.Item
   alias DealAgent.Shopping.ShoppingList
   alias DealAgent.Supermarkets.{Carrefour, Quickmart, Naivas, Foodplus}
@@ -85,6 +86,8 @@ defmodule DealAgentWeb.ShopperLive do
      |> assign(:order_request_key, Ecto.UUID.generate())
      |> assign(:order_form, to_form(%{}, as: :order))
      |> assign(:candidate_filters, %{})
+     |> assign(:review_store, nil)
+     |> assign(:basket_customizations, MapSet.new())
      |> assign(:store_queries, %{})
      |> assign(:search_requests, %{})
      |> assign(:search_pending, MapSet.new())
@@ -262,6 +265,24 @@ defmodule DealAgentWeb.ShopperLive do
   # Old open tabs must enter the order review instead of starting supermarket checkout.
   def handle_event(event, params, socket) when event in ["shop-now"],
     do: handle_event("review-order", params, socket)
+
+  def handle_event("review-basket", params, socket) do
+    case store_for(params) do
+      nil ->
+        {:noreply, socket}
+
+      store ->
+        choices = basket_choices(socket.assigns, store)
+
+        {:noreply,
+         socket
+         |> assign(store.selections_key, choices)
+         |> assign(:review_store, store.id)}
+    end
+  end
+
+  def handle_event("close-basket", _, socket),
+    do: {:noreply, assign(socket, :review_store, nil)}
 
   def handle_event("review-order", params, socket) do
     with store when not is_nil(store) <- store_for(params),
@@ -844,15 +865,22 @@ defmodule DealAgentWeb.ShopperLive do
          product when not is_nil(product) <- Enum.find(result.products, &(&1.id == product_id)),
          false <- Selection.selected?(socket.assigns[store.selections_key][item_id], product_id),
          {:ok, selection} <- Selection.new(item, product) do
+      current = Selection.lines(socket.assigns[store.selections_key][item_id])
+
+      current =
+        if MapSet.member?(socket.assigns.basket_customizations, {store.id, item_id}),
+          do: current,
+          else: Enum.reject(current, &Map.get(&1, :suggested, false))
+
       {:noreply,
        assign(
-         socket,
+         customize_basket(socket, store.id, item_id),
          store.selections_key,
          Map.put(
            socket.assigns[store.selections_key],
            item_id,
            Selection.put_lines(
-             Selection.lines(socket.assigns[store.selections_key][item_id]) ++
+             current ++
                [
                  selection
                  |> Map.put(:search_query, result.query)
@@ -881,7 +909,7 @@ defmodule DealAgentWeb.ShopperLive do
       store ->
         {:noreply,
          assign(
-           socket,
+           customize_basket(socket, store.id, item_id),
            store.selections_key,
            Map.update(socket.assigns[store.selections_key], item_id, nil, fn current ->
              current
@@ -899,7 +927,7 @@ defmodule DealAgentWeb.ShopperLive do
          {packs, ""} when packs > 0 <- Integer.parse(value) do
       {:noreply,
        assign(
-         socket,
+         customize_basket(socket, store.id, item_id),
          store.selections_key,
          Map.put(
            socket.assigns[store.selections_key],
@@ -1790,6 +1818,84 @@ defmodule DealAgentWeb.ShopperLive do
     end)
   end
 
+  defp customize_basket(socket, store_id, item_id) do
+    assign(
+      socket,
+      :basket_customizations,
+      MapSet.put(socket.assigns.basket_customizations, {store_id, item_id})
+    )
+  end
+
+  defp basket_choices(assigns, store) do
+    Map.new(assigns.shopping_list.items, fn item ->
+      current = assigns[store.selections_key][item.id]
+
+      choice =
+        cond do
+          MapSet.member?(assigns.basket_customizations, {store.id, item.id}) ->
+            current
+
+          current != nil ->
+            current
+
+          true ->
+            case assigns[store.results_key][item.id] do
+              {:ok, result} -> SuggestedBasket.suggest(item, result)
+              _ -> nil
+            end
+        end
+
+      {item.id, choice}
+    end)
+  end
+
+  defp suggested_baskets(assigns) do
+    baskets =
+      Enum.map(assigns.stores, fn store ->
+        choices = basket_choices(assigns, store)
+        total = Selection.total(assigns.shopping_list.items, choices)
+
+        pending =
+          Enum.count(
+            assigns.shopping_list.items,
+            &MapSet.member?(assigns.search_pending, {store.id, &1.id})
+          )
+
+        Map.merge(store, %{
+          cost: total.cost,
+          found: length(assigns.shopping_list.items) - total.unresolved,
+          missing:
+            Enum.filter(assigns.shopping_list.items, &(Selection.lines(choices[&1.id]) == [])),
+          pending: pending,
+          complete: total.unresolved == 0 and pending == 0,
+          reference:
+            Enum.any?(assigns.shopping_list.items, fn item ->
+              case assigns[store.results_key][item.id] do
+                {:ok, result} ->
+                  Map.get(result.metadata || %{}, :comparison_only, false) or
+                    Map.get(result.metadata || %{}, :catalogue_source) == :saved
+
+                _ ->
+                  false
+              end
+            end)
+        })
+      end)
+
+    complete = Enum.filter(baskets, & &1.complete)
+
+    cheapest =
+      case complete do
+        [_, _ | _] -> Enum.min_by(complete, & &1.cost, Decimal).cost
+        _ -> nil
+      end
+
+    Enum.map(
+      baskets,
+      &Map.put(&1, :lowest, &1.complete and cheapest != nil and Decimal.equal?(&1.cost, cheapest))
+    )
+  end
+
   defp request_amount(%{quantity_unspecified: true}),
     do: "Quantity unspecified · 1 pack on selection"
 
@@ -2184,9 +2290,16 @@ defmodule DealAgentWeb.ShopperLive do
         )
       )
       |> restore_address_choice(store_id, item_id, result)
+      |> refresh_review_suggestions(store)
     else
       socket
     end
+  end
+
+  defp refresh_review_suggestions(socket, store) do
+    if Map.get(socket.assigns, :review_store) == store.id,
+      do: assign(socket, store.selections_key, basket_choices(socket.assigns, store)),
+      else: socket
   end
 
   defp reconcile_catalogue_choices(socket, store, item_id, {:ok, previous}, {:ok, result}) do
@@ -2311,6 +2424,17 @@ defmodule DealAgentWeb.ShopperLive do
 
   defp prune_search_results(socket) do
     item_ids = Enum.map(socket.assigns.shopping_list.items, & &1.id)
+
+    socket =
+      socket
+      |> assign(
+        :basket_customizations,
+        MapSet.filter(
+          socket.assigns.basket_customizations,
+          fn {_, id} -> id in item_ids end
+        )
+      )
+      |> assign(:review_store, if(item_ids == [], do: nil, else: socket.assigns.review_store))
 
     socket =
       assign(

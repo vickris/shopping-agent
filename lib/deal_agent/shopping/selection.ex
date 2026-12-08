@@ -1,5 +1,5 @@
 defmodule DealAgent.Shopping.Selection do
-  @moduledoc "User-confirmed product and deterministic whole-pack costing."
+  @moduledoc "Product selections and deterministic whole-pack costing."
 
   @units %{
     litre: {:volume, 1000},
@@ -45,6 +45,12 @@ defmodule DealAgent.Shopping.Selection do
   end
 
   defp pack_count(%{quantity_unspecified: true}, _product), do: {:ok, 1}
+
+  defp pack_count(%{unit: :each, quantity: amount}, %{unit: :each, quantity: %Decimal{} = size}) do
+    if Decimal.compare(size, 0) == :gt,
+      do: {:ok, ceil_packs(Decimal.div(amount, size))},
+      else: {:error, :unknown_or_incompatible_size}
+  end
 
   defp pack_count(%{unit: :each, quantity: amount}, _product), do: {:ok, ceil_packs(amount)}
 

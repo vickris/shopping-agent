@@ -239,22 +239,47 @@
           <.icon name="hero-squares-2x2" class="h-10 w-10" />
         </div>
         <p class="eyebrow">FOUR STORES. ONE CLEAR VIEW.</p>
-        <h2>Compare, choose, and place your order.</h2>
+        <h2>Your whole list, compared for you.</h2>
         <p>
-          Add the groceries you need in chat. Compare products and pack prices, select your favourites, and see your basket total at each supermarket.
+          Send your grocery list once. We’ll suggest a basket at each supermarket, so you can compare estimates and review the products before ordering.
         </p>
         <div class="empty-steps">
-          <span><b>01</b> Tell us your list</span><span><b>02</b> Pick your products</span><span><b>03</b> Compare totals</span>
+          <span><b>01</b> Send your list</span><span><b>02</b> Compare baskets</span><span><b>03</b> Review and order</span>
         </div>
       </section>
 
+      <DealAgentWeb.BasketComparison.comparison
+        :if={!ShoppingList.empty?(@shopping_list)}
+        baskets={suggested_baskets(assigns)}
+        item_count={length(@shopping_list.items)}
+        assumptions={Enum.count(@shopping_list.items, & &1.quantity_unspecified)}
+      />
       <section
         :if={!ShoppingList.empty?(@shopping_list)}
-        class="comparison-panel"
+        id="basket-product-review"
+        hidden={is_nil(@review_store)}
+        class={["comparison-panel", @review_store && "basket-review-panel"]}
         aria-labelledby="carrefour-heading"
       >
-        <h2 id="carrefour-heading" class="text-xl font-semibold">Compare your basket</h2>
+        <button
+          type="button"
+          phx-click={JS.push("close-basket") |> JS.focus(to: "#review-#{@review_store}-basket")}
+          class="basket-back-button"
+        >
+          ← Back to basket comparisons
+        </button>
+        <h2
+          :if={@review_store}
+          id="basket-review-focus"
+          tabindex="-1"
+          phx-mounted={JS.focus()}
+          class="basket-review-title"
+        >
+          Review your {Enum.find(@stores, &(&1.id == @review_store)).label} basket
+        </h2>
+        <h3 id="carrefour-heading" class="text-xl font-semibold">Products and quantities</h3>
         <p class="mt-2 text-sm text-gray-600">
+          Choosing a different product replaces the initial suggestion. You can then add more products or adjust each pack count.
           Select one or more products for each request. Each selection starts with the requested quantity; adjust each pack count for your basket. Whole packs are rounded up to cover the requested amount; you can adjust the pack count.
           When delivery is unconfirmed, general catalogue prices are shown for comparison. A reference catalogue does not establish delivery coverage; confirm your address and final prices at the store.
         </p>
@@ -269,6 +294,7 @@
                 <th
                   :for={store <- @stores}
                   id={"store-heading-#{store.id}"}
+                  hidden={@review_store != nil && @review_store != store.id}
                   scope="col"
                   class={"store-heading store-#{store.id} px-4 py-3 font-semibold"}
                 >
@@ -307,6 +333,7 @@
                 <td
                   :for={store <- @stores}
                   id={"#{store.id}-cell-#{item.id}"}
+                  hidden={@review_store != nil && @review_store != store.id}
                   class="store-cell min-w-[220px] px-4 py-4 align-top"
                   headers={"store-heading-#{store.id} item-heading-#{item.id}"}
                   aria-live="polite"
@@ -634,6 +661,7 @@
                 <td
                   :for={store <- @stores}
                   id={"#{store.id}-total"}
+                  hidden={@review_store != nil && @review_store != store.id}
                   headers={"store-heading-#{store.id}"}
                   class="px-4 py-4 align-top"
                 >
