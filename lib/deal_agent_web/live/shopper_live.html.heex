@@ -262,12 +262,13 @@
           Previously found products load from the local catalogue. Saved products are reused across locations. Reference prices refresh in the background after 24 hours. Search again checks the store now. Confirm final prices and stock before ordering.
         </p>
         <div class="comparison-scroll">
-          <table id="supermarket-results" class="comparison-table w-full text-left">
+          <table id="supermarket-results" role="table" class="comparison-table w-full text-left">
             <thead class="bg-gray-50">
               <tr>
                 <th scope="col" class="w-1/5 px-4 py-3 font-semibold">Shopping item</th>
                 <th
                   :for={store <- @stores}
+                  id={"store-heading-#{store.id}"}
                   scope="col"
                   class={"store-heading store-#{store.id} px-4 py-3 font-semibold"}
                 >
@@ -293,7 +294,11 @@
             </thead>
             <tbody class="divide-y">
               <tr :for={item <- @shopping_list.items} id={"carrefour-row-#{item.id}"}>
-                <th scope="row" class="px-4 py-4 align-top font-normal">
+                <th
+                  id={"item-heading-#{item.id}"}
+                  scope="row"
+                  class="px-4 py-4 align-top font-normal"
+                >
                   <p class="font-medium">{item.name}</p>
                   <p class="mt-1 text-sm text-gray-500">
                     Requested: {request_amount(item)}
@@ -303,8 +308,24 @@
                   :for={store <- @stores}
                   id={"#{store.id}-cell-#{item.id}"}
                   class="store-cell min-w-[220px] px-4 py-4 align-top"
+                  headers={"store-heading-#{store.id} item-heading-#{item.id}"}
                   aria-live="polite"
                 >
+                  <div class="mobile-store-heading" aria-hidden="true">
+                    <img
+                      class="supermarket-logo"
+                      src={"/images/supermarkets/#{store.id}.png"}
+                      alt=""
+                    />
+                    <div>
+                      <strong>{store.label}</strong>
+                      <p>
+                        {if get_in(@delivery_sessions, [store.id, :status]) == "confirmed",
+                          do: "Location selected · final delivery checked by store",
+                          else: "Delivery unconfirmed · comparison available"}
+                      </p>
+                    </div>
+                  </div>
                   <% selections = assigns[store.selections_key] %>
                   <% results = assigns[store.results_key] %>
                   <% searching = MapSet.member?(@search_pending, {store.id, item.id}) %>
@@ -610,7 +631,20 @@
             <tfoot class="border-t bg-blue-50">
               <tr>
                 <th scope="row" class="px-4 py-4">Store totals</th>
-                <td :for={store <- @stores} id={"#{store.id}-total"} class="px-4 py-4 align-top">
+                <td
+                  :for={store <- @stores}
+                  id={"#{store.id}-total"}
+                  headers={"store-heading-#{store.id}"}
+                  class="px-4 py-4 align-top"
+                >
+                  <div class="mobile-store-heading" aria-hidden="true">
+                    <img
+                      class="supermarket-logo"
+                      src={"/images/supermarkets/#{store.id}.png"}
+                      alt=""
+                    />
+                    <strong>{store.label}</strong>
+                  </div>
                   <% total = Selection.total(@shopping_list.items, assigns[store.selections_key]) %>
                   <p class="text-sm">
                     {if total.unresolved == 0, do: "Total", else: "Selected subtotal"}
