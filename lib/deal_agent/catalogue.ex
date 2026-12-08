@@ -87,23 +87,33 @@ defmodule DealAgent.Catalogue do
           base
       end
 
+    # Include relevant discoveries made by other searches, even when this exact
+    # query already has history. Otherwise the first response can be needlessly
+    # smaller than a forced refresh despite the products already being local.
+    matches =
+      Repo.all(
+        from [p, o] in base,
+          where:
+            fragment(
+              "to_tsvector('simple', ?) @@ plainto_tsquery('simple', ?)",
+              p.search_text,
+              ^query
+            ),
+          order_by: [asc: o.price, asc: p.id],
+          limit: 50
+      )
+
     rows =
       if search do
         rows = Repo.all(from [p, _] in base, where: p.id in ^search.product_ids)
         by_id = Map.new(rows, fn {p, o} -> {p.id, {p, o}} end)
-        Enum.flat_map(search.product_ids, fn id -> if by_id[id], do: [by_id[id]], else: [] end)
+
+        remembered =
+          Enum.flat_map(search.product_ids, fn id -> if by_id[id], do: [by_id[id]], else: [] end)
+
+        Enum.uniq_by(remembered ++ matches, fn {p, _} -> p.id end)
       else
-        Repo.all(
-          from [p, o] in base,
-            where:
-              fragment(
-                "to_tsvector('simple', ?) @@ plainto_tsquery('simple', ?)",
-                p.search_text,
-                ^query
-              ),
-            order_by: [asc: o.price, asc: p.id],
-            limit: 50
-        )
+        matches
       end
 
     case rows do

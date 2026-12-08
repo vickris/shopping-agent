@@ -73,6 +73,21 @@ defmodule DealAgent.ProductCatalogueTest do
     assert :miss = Catalogue.lookup(Item.new("water"), :carrefour)
   end
 
+  test "an exact query also includes matching products learned through other searches" do
+    first = result()
+    assert {:ok, _} = Catalogue.save(first, [])
+    [milk] = first.products
+    extra = %{milk | id: "milk-2", name: "Brookside Milk 1L", price: Decimal.new(120)}
+    unrelated = %{milk | id: "bread", name: "Bread", brand: nil}
+    assert {:ok, _} = Catalogue.save(%{first | query: "Brookside", products: [extra]}, [])
+    assert {:ok, _} = Catalogue.save(%{first | query: "bread", products: [unrelated]}, [])
+    assert {:hit, saved, false} = Catalogue.lookup(Item.new("milk"), :carrefour)
+    assert Enum.map(saved.products, & &1.id) == ["milk-1", "milk-2"]
+    assert {:ok, cached} = Catalogue.search(Item.new("milk"), Adapter, recipient: self())
+    assert length(cached.products) == 2
+    refute_receive {:store_search, _, _, _}
+  end
+
   test "discoveries are branch-independent reference prices across sessions and locations" do
     a = [delivery_session: {self(), "session-a"}, catalogue_branch: "id:73"]
     b = [delivery_session: {self(), "session-b"}, catalogue_branch: "id:74"]
