@@ -40,6 +40,7 @@ defmodule DealAgent.Supermarkets.QuickmartClientTest do
              result.products
 
     assert Decimal.equal?(product.price, "65.00")
+    assert Decimal.equal?(product.regular_price, "100")
     assert Decimal.equal?(product.quantity, "500")
     assert product.unit == :millilitre
     assert product.raw.source.size_source == :title

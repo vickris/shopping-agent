@@ -70,6 +70,7 @@ defmodule DealAgent.Supermarkets.Foodplus.ResponseParser do
            name: name,
            brand: nil,
            price: price,
+           regular_price: DealAgent.Supermarkets.Promotion.from_card(card, price),
            quantity: quantity,
            unit: unit,
            url: href,

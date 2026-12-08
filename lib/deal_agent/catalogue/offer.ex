@@ -5,6 +5,7 @@ defmodule DealAgent.Catalogue.Offer do
     field :product_id, :integer
     field :scope, :string
     field :price, :decimal
+    field :regular_price, :decimal
     field :in_stock, :boolean
     field :checked_at, :utc_datetime_usec
   end

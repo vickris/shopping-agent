@@ -88,6 +88,19 @@ defmodule DealAgent.ProductCatalogueTest do
     refute_receive {:store_search, _, _, _}
   end
 
+  test "retailer former prices survive catalogue storage and clear when a refreshed offer ends" do
+    initial = result()
+    [product] = initial.products
+    discounted = %{initial | products: [%{product | regular_price: Decimal.new(99)}]}
+    assert {:ok, _} = Catalogue.save(discounted, [])
+    assert {:hit, saved, false} = Catalogue.lookup(Item.new("milk"), :carrefour)
+    assert Decimal.equal?(hd(saved.products).regular_price, 99)
+    assert saved.metadata.comparison_only
+    assert {:ok, _} = Catalogue.save(initial, [])
+    assert {:hit, refreshed, false} = Catalogue.lookup(Item.new("milk"), :carrefour)
+    assert hd(refreshed.products).regular_price == nil
+  end
+
   test "discoveries are branch-independent reference prices across sessions and locations" do
     a = [delivery_session: {self(), "session-a"}, catalogue_branch: "id:73"]
     b = [delivery_session: {self(), "session-b"}, catalogue_branch: "id:74"]

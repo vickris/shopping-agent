@@ -145,6 +145,7 @@ defmodule DealAgent.Catalogue do
               quantity: p.quantity,
               unit: unit(p.unit),
               price: o.price,
+              regular_price: o.regular_price,
               in_stock: o.in_stock,
               currency: :KES,
               supermarket: supermarket,
@@ -241,6 +242,8 @@ defmodule DealAgent.Catalogue do
             product_id: ids[p.id],
             scope: scope,
             price: p.price,
+            regular_price:
+              DealAgent.Supermarkets.Promotion.regular(Map.get(p, :regular_price), p.price),
             in_stock: p.in_stock,
             checked_at: checked
           }
@@ -419,6 +422,7 @@ defmodule DealAgent.Catalogue do
       update: [
         set: [
           price: fragment("EXCLUDED.price"),
+          regular_price: fragment("EXCLUDED.regular_price"),
           in_stock: fragment("EXCLUDED.in_stock"),
           checked_at: fragment("EXCLUDED.checked_at")
         ]

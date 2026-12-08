@@ -75,6 +75,7 @@ defmodule DealAgent.Supermarkets.Carrefour do
       name: raw.name,
       brand: raw.brand,
       price: decimal(raw.price),
+      regular_price: decimal(Map.get(raw, :regular_price)),
       currency: :KES,
       quantity: decimal(raw.quantity),
       unit: raw.unit,

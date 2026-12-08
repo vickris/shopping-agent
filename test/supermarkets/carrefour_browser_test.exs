@@ -49,7 +49,7 @@ defmodule DealAgent.Supermarkets.CarrefourBrowserTest do
     html = """
     <div class="group">
       <a href="/mafken/en/milk/p/247170"><span class="line-clamp-2">Milk 500ml</span></a>
-      <div class="items-baseline"><span>KES</span><span>58.00</span></div>
+      <div class="items-baseline"><span>KES</span><span>58.00</span><del>KES 99</del></div>
       <span class="line-clamp-1">500ml</span><button aria-label="Add to cart"></button>
     </div>
     """
@@ -72,6 +72,7 @@ defmodule DealAgent.Supermarkets.CarrefourBrowserTest do
              BrowserClient.search("milk & cream", runner: runner, node_executable: "node-test")
 
     assert Decimal.equal?(product.price, Decimal.new("58.00"))
+    assert Decimal.equal?(product.regular_price, "99")
     assert Decimal.equal?(product.quantity, Decimal.new("500"))
     assert product.unit == :millilitre
   end

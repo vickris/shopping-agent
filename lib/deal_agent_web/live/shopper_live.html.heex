@@ -415,6 +415,10 @@
                         selection.product.price
                       )}
                     </p>
+                    <DealAgentWeb.ProductOffer.offer
+                      product={selection.product}
+                      reference={Map.get(selection, :comparison_only, false)}
+                    />
                     <p class="mt-2 font-semibold">
                       {selection.packs} packs · Row cost: {format_price(selection.cost)}
                     </p>
@@ -605,6 +609,13 @@
                                 else: if(product.in_stock, do: "In stock", else: "Unavailable")}
                             </span>
                           </div>
+                          <DealAgentWeb.ProductOffer.offer
+                            product={product}
+                            reference={
+                              Map.get(result.metadata || %{}, :catalogue_source) == :saved or
+                                Map.get(result.metadata || %{}, :comparison_only, false)
+                            }
+                          />
                           <button
                             phx-click="select-product"
                             phx-value-item-id={item.id}

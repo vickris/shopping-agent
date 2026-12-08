@@ -62,7 +62,13 @@ defmodule DealAgent.Supermarkets.Naivas.ResponseParser do
         href = Floki.attribute(card, "a[href]", "href") |> List.first()
         image = Floki.attribute(card, "img", "src") |> List.first()
         name = card |> Floki.find("p.line-clamp-2") |> Floki.text() |> String.trim()
-        price_text = card |> Floki.find("span.font-bold") |> Floki.text(sep: " ") |> String.trim()
+
+        price_text =
+          card
+          |> Floki.filter_out(".line-through, del, s")
+          |> Floki.find("span.font-bold")
+          |> Floki.text(sep: " ")
+          |> String.trim()
 
         url =
           if is_binary(href), do: URI.merge("https://www.naivas.online", href) |> URI.to_string()
@@ -87,6 +93,7 @@ defmodule DealAgent.Supermarkets.Naivas.ResponseParser do
             name: name,
             brand: nil,
             price: price,
+            regular_price: DealAgent.Supermarkets.Promotion.from_card(card, price),
             quantity: quantity,
             unit: unit,
             url: url,
@@ -118,7 +125,11 @@ defmodule DealAgent.Supermarkets.Naivas.ResponseParser do
     id = Floki.attribute(card, "input[name='product_id']", "value") |> List.first()
 
     price_text =
-      card |> Floki.find(".product-price span.font-bold") |> Floki.text() |> String.trim()
+      card
+      |> Floki.filter_out(".line-through, del, s")
+      |> Floki.find(".product-price span.font-bold")
+      |> Floki.text()
+      |> String.trim()
 
     price_text = String.replace(price_text, "\u00A0", " ")
 
@@ -136,6 +147,7 @@ defmodule DealAgent.Supermarkets.Naivas.ResponseParser do
          name: name,
          brand: nil,
          price: price,
+         regular_price: DealAgent.Supermarkets.Promotion.from_card(card, price),
          quantity: quantity,
          unit: unit,
          url: href,

@@ -33,7 +33,8 @@ defmodule DealAgent.Supermarkets.Carrefour.ResponseParser do
       {"a", attributes, _children} ->
         attributes |> List.keyfind("href", 0, {"href", ""}) |> elem(1) |> String.contains?("/p/")
 
-      _ -> false
+      _ ->
+        false
     end)
   end
 
@@ -92,6 +93,7 @@ defmodule DealAgent.Supermarkets.Carrefour.ResponseParser do
          name: name,
          brand: nil,
          price: price,
+         regular_price: DealAgent.Supermarkets.Promotion.from_card(card, price),
          quantity: quantity,
          unit: unit,
          url: URI.merge(@origin, href) |> URI.to_string(),

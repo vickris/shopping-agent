@@ -65,6 +65,7 @@ defmodule DealAgent.Supermarkets.Quickmart.ResponseParser do
          name: name,
          brand: nil,
          price: price,
+         regular_price: DealAgent.Supermarkets.Promotion.from_card(card, price),
          quantity: quantity,
          unit: unit,
          url: URI.merge("https://www.quickmart.co.ke", href) |> URI.to_string(),

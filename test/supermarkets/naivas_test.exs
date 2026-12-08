@@ -27,6 +27,7 @@ defmodule DealAgent.Supermarkets.NaivasTest do
 
     assert [%{supermarket: :naivas, in_stock: true} = product] = result.products
     assert Decimal.equal?(product.price, "329")
+    assert Decimal.equal?(product.regular_price, "400")
     assert Decimal.equal?(product.quantity, "2")
     assert product.unit == :litre
   end
@@ -60,6 +61,7 @@ defmodule DealAgent.Supermarkets.NaivasTest do
     assert product.id == "2989"
     assert product.url == "https://www.naivas.online/milk"
     assert Decimal.equal?(product.price, "81")
+    assert Decimal.equal?(product.regular_price, "100")
     assert product.in_stock
     assert product.source.id_source == :product_image_path
 
@@ -77,6 +79,19 @@ defmodule DealAgent.Supermarkets.NaivasTest do
                "<main>1 Result(s)" <>
                  String.replace(card, "/product/2989/", "/unknown/") <> "</main>"
              )
+  end
+
+  test "a bold former price inside a struck-through wrapper cannot replace the selling price" do
+    html =
+      page(card("Milk 500Ml"))
+      |> String.replace(
+        "<span class=\"line-through\">KES 400</span>",
+        "<del><span class=\"font-bold\">KES 400</span></del>"
+      )
+
+    assert {:ok, [product]} = ResponseParser.parse(html)
+    assert Decimal.equal?(product.price, 329)
+    assert Decimal.equal?(product.regular_price, 400)
   end
 
   test "blank, blocked, invalid cards and homepage recommendations are not empty results" do

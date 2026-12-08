@@ -27,6 +27,7 @@ defmodule DealAgent.Supermarkets.Quickmart do
             name: raw.name,
             brand: raw.brand,
             price: raw.price,
+            regular_price: Map.get(raw, :regular_price),
             currency: :KES,
             quantity: raw.quantity,
             unit: raw.unit,

@@ -32,6 +32,7 @@ defmodule DealAgent.Supermarkets.FoodplusTest do
 
     assert [%{supermarket: :foodplus, in_stock: true} = product] = result.products
     assert Decimal.equal?(product.price, "65.50")
+    assert Decimal.equal?(product.regular_price, "99")
     assert Decimal.equal?(product.quantity, "500")
     assert product.unit == :millilitre
     assert product.url == "https://foodplus.co.ke/milk.html"
